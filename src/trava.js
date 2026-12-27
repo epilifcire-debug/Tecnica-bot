@@ -11,21 +11,49 @@ const chave = () => {
   return h;
 };
 
-export async function pegarTrava() {
-  for (;;) {
-    const c = new pg.Client(conexao());
-    try {
-      await c.connect();
-      if ((await c.query('SELECT pg_try_advisory_lock($1) AS ok', [chave()])).rows[0].ok) {
-        c.on('error', () => process.exit(1));
-        return c;
-      }
-      await c.end();
-      log.warn('Outra instância do bot já está rodando com esta sessão; nova tentativa em 30 s');
-    } catch (e) {
-      await c.end().catch(() => {});
-      log.warn(`Banco indisponível (${e.message}); nova tentativa em 30 s`);
-    }
-    await new Promise((r) => setTimeout(r, 30_000));
+async function tentar() {
+  const c = new pg.Client({ ...conexao(), keepAlive: true });
+  try {
+    await c.connect();
+    if ((await c.query('SELECT pg_try_advisory_lock($1) AS ok', [chave()])).rows[0].ok) return c;
+    await c.end();
+    log.warn('Outra instância do bot já está rodando com esta sessão; nova tentativa em 30 s');
+  } catch (e) {
+    await c.end().catch(() => {});
+    log.warn(`Banco indisponível (${e.message}); nova tentativa em 30 s`);
   }
+  return null;
+}
+
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Antes, quando a Shard derrubava a conexão da trava (a cada ~25 min), o processo saía calado
+// (exit 1, sem log) e a Shard deixava o app parado. Agora registra e pega a trava de novo.
+export async function pegarTrava() {
+  let atual = null;
+  let encerrado = false;
+  const vigiar = (c) => {
+    c.on('error', (e) => {
+      log.warn(`Conexão da trava caiu (${e.message}); pegando de novo`);
+      if (atual !== c) return;
+      atual = null;
+      c.end().catch(() => {});
+      if (!encerrado) pegar().catch((e2) => log.error(`Trava: ${e2.message}`));
+    });
+  };
+  const pegar = async () => {
+    for (;;) {
+      if (encerrado) return;
+      const c = await tentar();
+      if (c) { atual = c; vigiar(c); return; }
+      await esperar(30_000);
+    }
+  };
+  await pegar();
+  // Conexão parada é cortada pela Shard; um SELECT a cada 4 min mantém a trava viva.
+  const ping = setInterval(() => atual?.query('SELECT 1').catch(() => {}), 4 * 60_000);
+  ping.unref();
+  return {
+    end: async () => { encerrado = true; clearInterval(ping); await atual?.end(); },
+  };
 }
