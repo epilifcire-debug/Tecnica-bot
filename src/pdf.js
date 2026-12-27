@@ -12,11 +12,14 @@ const qtd = (v) => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigit
 // Logo oficial, tirada do modelo de solicitação de cotação da Técnica (fundo transparente).
 const LOGO = new URL('../assets/logo-header.png', import.meta.url);
 const ICONE = new URL('../assets/logo-rodape.png', import.meta.url);
+// Mesma fonte do modelo (DejaVu Sans), embutida no PDF.
+const FONTE = new URL('../assets/fonts/DejaVuSans.ttf', import.meta.url);
+const FONTE_B = new URL('../assets/fonts/DejaVuSans-Bold.ttf', import.meta.url);
 let imagens;
 const carregar = async () => {
   if (imagens) return imagens;
   const { readFile } = await import('node:fs/promises');
-  imagens = { logo: await readFile(LOGO), icone: await readFile(ICONE) };
+  imagens = { logo: await readFile(LOGO), icone: await readFile(ICONE), fonte: await readFile(FONTE), fonteB: await readFile(FONTE_B) };
   return imagens;
 };
 
@@ -24,6 +27,8 @@ export async function pdfSolicitacao({ numero, obra, data, solicitante, prazoRet
   const { default: PDFDocument } = await import('pdfkit');
   const img = await carregar();
   const doc = new PDFDocument({ size: 'A4', margin: 0, bufferPages: true, info: { Title: `S.C ${numero} - Obra ${obra}`, Author: 'TÉCNICA Engenharia' } });
+  doc.registerFont('Sans', img.fonte);
+  doc.registerFont('SansB', img.fonteB);
   const partes = [];
   doc.on('data', (b) => partes.push(b));
   const fim = new Promise((r) => doc.on('end', r));
@@ -34,7 +39,7 @@ export async function pdfSolicitacao({ numero, obra, data, solicitante, prazoRet
   doc.rect(0, 66, W, 3.5).fill(AMARELO);
   doc.image(img.logo, M + 2, 16, { width: 222 });
   const etiqueta = `S.C ${numero} - OBRA ${obra.toUpperCase()}`.slice(0, 60);
-  doc.font('Helvetica-Bold').fontSize(7.5);
+  doc.font('SansB').fontSize(7.5);
   const ew = Math.max(150, doc.widthOfString(etiqueta) + 28);
   doc.roundedRect(W - M - ew, 27, ew, 25, 5).fill(AMARELO);
   doc.fillColor(PRETO).text(etiqueta, W - M - ew, 36, { width: ew, align: 'center', lineBreak: false });
@@ -48,7 +53,7 @@ export async function pdfSolicitacao({ numero, obra, data, solicitante, prazoRet
     const cols = [[M, c1, r1, true], [M + c1, c2, v1, false], [M + c1 + c2, c3, r2, true], [M + c1 + c2 + c3, c4, v2, false]];
     for (const [x, w, t, rot] of cols) {
       doc.rect(x, y, w, linhaH).fillAndStroke(rot ? CINZA : '#FFFFFF', BORDA);
-      doc.fillColor(rot ? SUAVE : TEXTO).font(rot ? 'Helvetica-Bold' : 'Helvetica').fontSize(rot ? 6.5 : 8.5);
+      doc.fillColor(rot ? SUAVE : TEXTO).font(rot ? 'SansB' : 'Sans').fontSize(rot ? 6.5 : 8.5);
       const h = doc.heightOfString(t || '—', { width: w - 12 });
       doc.text(t || '—', x + 6, y + (linhaH - h) / 2 + 1, { width: w - 12 });
     }
@@ -61,16 +66,16 @@ export async function pdfSolicitacao({ numero, obra, data, solicitante, prazoRet
   const cabecalho = () => {
     doc.rect(M, y, CW, 21).fill('#2E2E2E');
     let x = M;
-    doc.font('Helvetica-Bold').fontSize(7).fillColor('#FFFFFF');
+    doc.font('SansB').fontSize(7).fillColor('#FFFFFF');
     for (const [t, w] of cols) { doc.text(t, x, y + 7.5, { width: w, align: 'center' }); x += w; }
     y += 21;
   };
   cabecalho();
   itens.forEach((it, i) => {
     const vals = [String(i + 1), it.codigo || '—', it.descricao, it.unidade, qtd(it.quantidade)];
-    doc.font('Helvetica').fontSize(7.5);
+    doc.font('Sans').fontSize(7.5);
     const h = Math.max(20, doc.heightOfString(it.descricao, { width: cols[2][1] - 10 }) + 10);
-    if (y + h > doc.page.height - 190) { doc.addPage(); y = M; cabecalho(); doc.font('Helvetica').fontSize(7.5); }
+    if (y + h > doc.page.height - 190) { doc.addPage(); y = M; cabecalho(); doc.font('Sans').fontSize(7.5); }
     let x = M;
     cols.forEach(([, w, align], k) => {
       doc.rect(x, y, w, h).fillAndStroke(i % 2 ? CINZA : '#FFFFFF', BORDA);
@@ -86,11 +91,11 @@ export async function pdfSolicitacao({ numero, obra, data, solicitante, prazoRet
   y += 12;
   if (y > doc.page.height - 170) { doc.addPage(); y = M; }
   doc.rect(M, y, CW, 22).fill('#2E2E2E');
-  doc.font('Helvetica-Bold').fontSize(8).fillColor('#FFFFFF').text('ORIENTAÇÕES PARA COTAÇÃO', M + 12, y + 8);
+  doc.font('SansB').fontSize(8).fillColor('#FFFFFF').text('ORIENTAÇÕES PARA COTAÇÃO', M + 12, y + 8);
   y += 22;
   ORIENTACOES.forEach((t, i) => {
     doc.rect(M, y, CW, 17).fillAndStroke(CINZA, BORDA);
-    doc.font('Helvetica').fontSize(6.8).fillColor(SUAVE).text(`${i + 1}. ${t}`, M + 10, y + 5.5, { width: CW - 20, lineBreak: false });
+    doc.font('Sans').fontSize(6.8).fillColor(SUAVE).text(`${i + 1}. ${t}`, M + 10, y + 5.5, { width: CW - 20, lineBreak: false });
     y += 17;
   });
 
@@ -101,7 +106,7 @@ export async function pdfSolicitacao({ numero, obra, data, solicitante, prazoRet
     const fy = doc.page.height - 50;
     doc.moveTo(M, fy).lineTo(W - M, fy).lineWidth(0.6).stroke(BORDA);
     doc.image(img.icone, M, fy + 7, { width: 19 });
-    doc.font('Helvetica').fontSize(6.8).fillColor(SUAVE).text('Solicitação de cotação — TÉCNICA Engenharia', M + 30, fy + 12, { lineBreak: false });
+    doc.font('Sans').fontSize(6.8).fillColor(SUAVE).text('Solicitação de cotação — TÉCNICA Engenharia', M + 30, fy + 12, { lineBreak: false });
     doc.text(`Página ${p + 1}`, W - M - 80, fy + 12, { width: 80, align: 'right', lineBreak: false });
   }
   doc.end();
