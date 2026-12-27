@@ -7,11 +7,14 @@ import pg from 'pg';
 const admin = process.env.ADMIN_DATABASE_URL;
 const bot = process.env.DATABASE_URL;
 if (!admin || !bot) { console.error('Faltam ADMIN_DATABASE_URL e DATABASE_URL'); process.exit(1); }
-const { username: usuario, password } = new URL(bot);
+const { username, password } = new URL(bot);
+// Na Shard o proxy do Postgres só aceita usuário "<id do banco>.<nome>", por isso o nome vai sempre entre aspas.
+const usuario = decodeURIComponent(username);
 const senha = decodeURIComponent(password);
+const papel = `"${usuario}"`;
 const SCHEMA = process.env.DB_SCHEMA || 'tecnica_bot';
 const TECNICA = process.env.TECNICA_SCHEMA || 'tecnica';
-if (![usuario, SCHEMA, TECNICA].every((n) => /^[a-z_][a-z0-9_]*$/.test(n))) { console.error('Nome de usuário ou schema inválido'); process.exit(1); }
+if (!/^([a-z0-9]+\.)?[a-z_][a-z0-9_]*$/.test(usuario) || ![SCHEMA, TECNICA].every((n) => /^[a-z_][a-z0-9_]*$/.test(n))) { console.error('Nome de usuário ou schema inválido'); process.exit(1); }
 if (senha.length < 16) { console.error('A senha do DATABASE_URL do bot precisa de 16+ caracteres'); process.exit(1); }
 
 // Só leitura, e só o que o bot responde (dashboard_resumo lê clientes, vistorias e laudos).
@@ -23,28 +26,28 @@ const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
 try {
   await c.query('BEGIN');
   const existe = (await c.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [usuario])).rowCount;
-  await c.query(`${existe ? 'ALTER' : 'CREATE'} ROLE ${usuario} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD ${lit(senha)}`);
+  await c.query(`${existe ? 'ALTER' : 'CREATE'} ROLE ${papel} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD ${lit(senha)}`);
   const banco = (await c.query('SELECT current_database() AS d')).rows[0].d;
-  await c.query(`GRANT CONNECT ON DATABASE "${banco}" TO ${usuario}`);
-  await c.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA} AUTHORIZATION ${usuario}`);
-  await c.query(`ALTER SCHEMA ${SCHEMA} OWNER TO ${usuario}`);
-  await c.query(`REVOKE CREATE ON SCHEMA public FROM ${usuario}`).catch(() => {});
+  await c.query(`GRANT CONNECT ON DATABASE "${banco}" TO ${papel}`);
+  await c.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA} AUTHORIZATION ${papel}`);
+  await c.query(`ALTER SCHEMA ${SCHEMA} OWNER TO ${papel}`);
+  await c.query(`REVOKE CREATE ON SCHEMA public FROM ${papel}`).catch(() => {});
 
   const temTecnica = (await c.query('SELECT 1 FROM pg_namespace WHERE nspname = $1', [TECNICA])).rowCount;
   const feitas = [];
   if (temTecnica) {
-    await c.query(`GRANT USAGE ON SCHEMA ${TECNICA} TO ${usuario}`);
+    await c.query(`GRANT USAGE ON SCHEMA ${TECNICA} TO ${papel}`);
     for (const t of TABELAS) {
       const r = await c.query('SELECT relrowsecurity FROM pg_class WHERE relname = $1 AND relnamespace = $2::regnamespace', [t, TECNICA]);
       if (!r.rowCount) continue;
-      await c.query(`GRANT SELECT ON ${TECNICA}.${t} TO ${usuario}`);
+      await c.query(`GRANT SELECT ON ${TECNICA}.${t} TO ${papel}`);
       // O RLS da Técnica só libera os usuários do app; sem esta política o bot leria zero linhas, sem erro.
       await c.query(`DROP POLICY IF EXISTS bot_leitura ON ${TECNICA}.${t}`);
-      await c.query(`CREATE POLICY bot_leitura ON ${TECNICA}.${t} FOR SELECT TO ${usuario} USING (true)`);
+      await c.query(`CREATE POLICY bot_leitura ON ${TECNICA}.${t} FOR SELECT TO ${papel} USING (true)`);
       feitas.push(t);
     }
     const fn = await c.query(`SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.proname = 'dashboard_resumo' AND p.pronamespace = $1::regnamespace`, [TECNICA]);
-    for (const { f } of fn.rows) await c.query(`GRANT EXECUTE ON FUNCTION ${f} TO ${usuario}`);
+    for (const { f } of fn.rows) await c.query(`GRANT EXECUTE ON FUNCTION ${f} TO ${papel}`);
   }
   await c.query('COMMIT');
   console.log(`Usuário ${usuario}: ${existe ? 'senha conferida' : 'criado'} · schema ${SCHEMA} dele · ` +
