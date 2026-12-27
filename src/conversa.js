@@ -1,7 +1,7 @@
 import * as consultasReais from './consultas.js';
 import { escolhaNumero, interpretar } from './interprete.js';
 import { acharMaterial, comando, ddmm, ehNao, ehSim, lerData, lerRequisicao, pareceSolicitacao } from './requisicao.js';
-import { pdfSolicitacao } from './pdf.js';
+import { pdfRequisicao, pdfSolicitacao } from './pdf.js';
 import { normalizar } from './texto.js';
 import * as R from './respostas.js';
 import { log } from './log.js';
@@ -12,7 +12,7 @@ const DEZ_MIN = 10 * 60_000;
 export const dividirPedido = (texto) => String(texto || '').split(/\s+(?:e|ou)\s+|\s*[;]\s*|\s*,(?!\d)\s*/i).map((p) => p.trim()).filter(Boolean);
 
 const ddmmaaaa = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(d);
-const nomeArquivo = (numero, obra) => `S.C ${numero} - Obra ${obra.nome.replace(/[\\/:*?"<>|]/g, '').slice(0, 60)}.pdf`;
+const limpo = (obra) => obra.nome.replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
 const tres = (n) => String(n ?? '').padStart(3, '0');
 
 // Texto (digitado ou transcrito, já sem o "bot") → respostas. Uma resposta é texto ou { documento, nome, legenda }.
@@ -70,7 +70,7 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
       const m = acharMaterial(p.texto, materiais);
       return { quantidade: p.quantidade, descricao: m ? m.nome : p.texto, unidade: (m && (p.peca || !p.unidade) ? m.unidade : p.unidade) || 'un', materialId: m?.id ?? null };
     });
-    const req = { itens, solicitante: nome || 'WhatsApp' };
+    const req = { itens, solicitante: nome || 'WhatsApp', justificativa: pedido.justificativa };
     const obras = await consultas.listarObras();
     if (!obras.length) return [R.REQ_SEM_OBRAS];
     if (pedido.obraTexto) {
@@ -80,12 +80,17 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     return [await proximo(contato, req)];
   }
 
+  // Salva e devolve os dois PDFs: a requisição interna (R.M) e a solicitação de cotação (S.C) para os fornecedores.
+  // R.M e S.C nascem juntas da mesma solicitação, então usam o mesmo número.
   async function salvar(req) {
     const s = await consultas.criarSolicitacao({ obraId: req.obra.id, itens: req.itens, solicitante: req.solicitante,
-      prazoRetorno: req.prazoRetorno, localEntrega: req.localEntrega, dataNecessaria: req.dataNecessaria });
-    const documento = await pdfSolicitacao({ numero: tres(s.numero), obra: req.obra.nome, data: ddmmaaaa(new Date(agora())), solicitante: req.solicitante,
-      prazoRetorno: `Até ${ddmm(req.prazoRetorno)}`, localEntrega: req.localEntrega, dataNecessaria: `Até ${ddmm(req.dataNecessaria)}`, itens: req.itens });
-    return [R.textoRequisicaoSalva(tres(s.numero), req.obra), { documento, nome: nomeArquivo(tres(s.numero), req.obra), legenda: R.LEGENDA_PDF, mimetype: 'application/pdf' }];
+      prazoRetorno: req.prazoRetorno, localEntrega: req.localEntrega, dataNecessaria: req.dataNecessaria, observacoes: req.justificativa });
+    const n = tres(s.numero), data = ddmmaaaa(new Date(agora()));
+    const base = { numero: n, obra: req.obra.nome, data, solicitante: req.solicitante, localEntrega: req.localEntrega, dataNecessaria: `Até ${ddmm(req.dataNecessaria)}`, itens: req.itens };
+    const [rm, sc] = await Promise.all([pdfRequisicao({ ...base, justificativa: req.justificativa }), pdfSolicitacao({ ...base, prazoRetorno: `Até ${ddmm(req.prazoRetorno)}` })]);
+    return [R.textoRequisicaoSalva(n, req.obra),
+      { documento: rm, nome: `R.M ${n} - Requisicao interna - Obra ${limpo(req.obra)}.pdf`, legenda: R.LEGENDA_RM, mimetype: 'application/pdf' },
+      { documento: sc, nome: `S.C ${n} - Cotacao para fornecedores - Obra ${limpo(req.obra)}.pdf`, legenda: R.LEGENDA_PDF, mimetype: 'application/pdf' }];
   }
 
   async function responder(contato, texto, { nome } = {}) {

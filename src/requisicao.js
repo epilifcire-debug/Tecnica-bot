@@ -45,10 +45,14 @@ export function lerItem(parte) {
 // Texto depois de "solicitação:" → { obraTexto, partes }.
 export function lerRequisicao(texto, dividir) {
   let resto = String(texto || '').replace(FALA, '');
+  // "aplicação: laje do 2º pavimento" / "justificativa: ..." no fim vai para a requisição interna.
+  let justificativa = null;
+  const j = resto.match(/\s*[,.;]?\s*(?:aplica[cç][aã]o|justificativa|finalidade|uso)\s*:\s*(.+?)\s*$/i);
+  if (j) { justificativa = j[1].replace(/[.!]+$/, '').slice(0, 300); resto = resto.slice(0, j.index); }
   let obraTexto = null;
   const o = resto.match(OBRA);
   if (o) { obraTexto = o[1]; resto = resto.slice(0, o.index); }
-  return { obraTexto, partes: dividir(resto).map(lerItem).filter(Boolean) };
+  return { obraTexto, justificativa, partes: dividir(resto).map(lerItem).filter(Boolean) };
 }
 
 export const ehSim = (t) => /^(sim|s|isso|confirmo|confirma|confirmado|pode|pode salvar|salva|salvar|ok|beleza|certo)$/.test(normalizar(t));

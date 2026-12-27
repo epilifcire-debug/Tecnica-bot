@@ -69,3 +69,12 @@ test('lerData entende dia/mês, hoje, amanhã e N dias (vira o ano em dezembro)'
   assert.equal(lerData('31/02', agora), null);
   assert.equal(lerData('sei lá', agora), null);
 });
+
+test('lerRequisicao separa a aplicação e a obra', async () => {
+  const { lerRequisicao } = await import('../src/requisicao.js');
+  const { dividirPedido } = await import('../src/conversa.js');
+  const r = lerRequisicao('preciso de 10 sacos de cimento para a obra Atalaia, aplicação: laje do 2º pavimento.', dividirPedido);
+  assert.equal(r.justificativa, 'laje do 2º pavimento');
+  assert.equal(r.obraTexto, 'Atalaia');
+  assert.equal(r.partes.length, 1);
+});

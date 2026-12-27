@@ -104,18 +104,19 @@ export function textoMateriaisObra(o) {
 }
 
 const dmy = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—');
-export function textoRequisicao({ obra, itens, solicitante, prazoRetorno, localEntrega, dataNecessaria }) {
+export function textoRequisicao({ obra, itens, solicitante, justificativa, prazoRetorno, localEntrega, dataNecessaria }) {
   return [`🛒 *Solicitação de cotação* · ${obra.nome}`, '',
     ...itens.map((i) => `• ${qtd(i.quantidade)} ${i.unidade} · ${corta(i.descricao, 50)}`), '',
-    `Solicitante: ${solicitante}`, `Retorno dos fornecedores até: ${dmy(prazoRetorno)}`, `Local de entrega: ${localEntrega}`, `Data necessária: até ${dmy(dataNecessaria)}`, '',
+    `Solicitante: ${solicitante}`, ...(justificativa ? [`Aplicação: ${justificativa}`] : []), `Retorno dos fornecedores até: ${dmy(prazoRetorno)}`, `Local de entrega: ${localEntrega}`, `Data necessária: até ${dmy(dataNecessaria)}`, '',
     'Confirma? Responde *sim* pra salvar ou *não* pra cancelar.'].join('\n');
 }
 export const PERGUNTA_RETORNO = '📅 Até quando os fornecedores devem mandar o preço? (ex.: *29/12*, *amanhã*, *3 dias*)';
 export const PERGUNTA_LOCAL = '📍 Qual o local de entrega? (ou responde *obra* pra usar a própria obra)';
 export const PERGUNTA_NECESSARIA = '🗓️ Pra quando o material é necessário na obra? (ex.: *05/01*, *7 dias*)';
 export const DATA_NAO_ENTENDI = 'Não entendi a data 🤔 Manda no formato *dia/mês*, por exemplo *29/12*, ou *amanhã*, *3 dias*.';
-export const textoRequisicaoSalva = (numero, obra) => `✅ *S.C ${numero}* salva na obra *${obra.nome}*.\nEla aparece na aba *Compras* da obra. Segue o PDF pra mandar aos fornecedores 👇`;
-export const LEGENDA_PDF = 'Solicitação de cotação · TÉCNICA Engenharia';
+export const textoRequisicaoSalva = (numero, obra) => `✅ Solicitação *${numero}* salva na obra *${obra.nome}* (aba *Compras*).\nSeguem os dois PDFs 👇\n• *R.M ${numero}*: requisição interna da obra, para assinar e arquivar\n• *S.C ${numero}*: solicitação de cotação, para mandar aos fornecedores`;
+export const LEGENDA_PDF = 'S.C · Solicitação de cotação para os fornecedores';
+export const LEGENDA_RM = 'R.M · Requisição de material interna da obra';
 export const EM_BREVE = 'Esse comando ainda está chegando 🚧\nPor enquanto eu faço a *bot, solicitação:*.';
 export const REQ_COMO = 'Pra pedir material, começa com o comando *solicitação*:\n*bot, solicitação: 50 sacos de cimento CP5 e 3 m³ de areia para a obra Jardins*';
 export const REQ_SEM_OBRAS = 'Ainda não tem nenhuma obra cadastrada na Técnica 🏗️\nCadastre a obra no sistema e aí eu faço a solicitação.';

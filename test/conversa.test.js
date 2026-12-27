@@ -43,9 +43,11 @@ test('solicitação do exemplo do engenheiro: pergunta obra, prazos e local, lê
   assert.match(conf, /Data necessária: até 05\/01\/2027/);
   assert.equal(cs.salvas.length, 0);
   const r = await c.responder('grupo', 'sim');
-  assert.match(r[0], /S\.C 001\* salva na obra \*Loja Centro\*/);
+  assert.match(r[0], /Solicitação \*001\* salva na obra \*Loja Centro\*/);
   assert.equal(r[1].documento.subarray(0, 4).toString(), '%PDF');
-  assert.equal(r[1].nome, 'S.C 001 - Obra Loja Centro.pdf');
+  assert.equal(r[1].nome, 'R.M 001 - Requisicao interna - Obra Loja Centro.pdf');
+  assert.equal(r[2].documento.subarray(0, 4).toString(), '%PDF');
+  assert.equal(r[2].nome, 'S.C 001 - Cotacao para fornecedores - Obra Loja Centro.pdf');
   assert.equal(cs.salvas.length, 1);
   assert.equal(cs.salvas[0].obraId, 2);
   assert.equal(cs.salvas[0].prazoRetorno, '2026-12-29');
