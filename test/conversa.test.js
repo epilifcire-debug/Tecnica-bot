@@ -46,3 +46,17 @@ test('banco da Técnica ainda sem tabelas ou fora do ar', async () => {
   const fora = criarConversa({ consultas: falso({ resumo: async () => { throw new Error('timeout'); } }) });
   assert.match((await fora.responder('dono', 'resumo'))[0], /não respondeu agora/);
 });
+
+test('vários materiais numa mensagem: responde cada um e pergunta só o ambíguo', async () => {
+  const { dividirPedido } = await import('../src/conversa.js');
+  assert.deepEqual(dividirPedido('tem cimento e areia fina?'), ['tem cimento', 'areia fina?']);
+  assert.deepEqual(dividirPedido('Fio 2,5mm, brita 1 ou cimento CP II-E'), ['Fio 2,5mm', 'brita 1', 'cimento CP II-E']);
+  const c = criarConversa({ consultas: falso() });
+  const r = await c.responder('dono', 'tem areia e cimento?');
+  assert.equal(r.length, 2);
+  assert.match(r[0], /\*Areia média\*/);
+  assert.match(r[1], /1\. Cimento CP-II 50kg/);
+  assert.match((await c.responder('dono', '1'))[0], /\*Cimento CP-II 50kg\*/);
+  // Só um material no pedido: segue o caminho de sempre.
+  assert.match((await c.responder('dono', 'estoque de areia'))[0], /\*Areia média\*/);
+});

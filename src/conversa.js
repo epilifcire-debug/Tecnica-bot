@@ -5,6 +5,9 @@ import { log } from './log.js';
 
 const DEZ_MIN = 10 * 60_000;
 
+// Separa um pedido em itens por vírgula, ";", " e " ou " ou ". Vírgula entre números fica ("Fio 2,5mm").
+export const dividirPedido = (texto) => String(texto || '').split(/\s+(?:e|ou)\s+|\s*[;]\s*|\s*,(?!\d)\s*/i).map((p) => p.trim()).filter(Boolean);
+
 // Texto do dono (digitado ou transcrito) → respostas. Guarda por 10 min a lista numerada que o bot mandou.
 export function criarConversa({ consultas = consultasReais, agora = () => Date.now() } = {}) {
   const escolhas = new Map();
@@ -25,16 +28,46 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     return R.MENU;
   }
 
+  function perguntar(contato, itens, resto = []) {
+    if (escolhas.size > 100) escolhas.delete(escolhas.keys().next().value);
+    escolhas.set(contato, { assunto: 'material', itens, resto, ate: agora() + DEZ_MIN });
+    return R.textoMateriaisCandidatos(itens);
+  }
+
+  // "tem cimento e areia fina?" → uma resposta por material. Só entra quando 2+ pedaços são materiais.
+  async function variosMateriais(contato, texto, obras, materiais) {
+    const partes = dividirPedido(texto);
+    if (partes.length < 2) return null;
+    const achados = partes.map((p) => interpretar(p, obras, materiais))
+      .filter((r) => r.assunto === 'material' && (r.material || r.candidatas?.length > 1));
+    if (achados.length < 2) return null;
+    const saida = [], listas = [], vistos = new Set();
+    for (const r of achados) {
+      if (r.material) { if (!vistos.has(r.material.id)) { vistos.add(r.material.id); saida.push(await porAssunto('material', r.material)); } }
+      else listas.push(r.candidatas);
+    }
+    if (listas.length) saida.push(perguntar(contato, listas[0], listas.slice(1)));
+    return saida;
+  }
+
   async function responder(contato, texto) {
     try {
       const pendente = escolhas.get(contato);
       if (pendente && agora() < pendente.ate) {
         const n = escolhaNumero(texto, pendente.itens.length);
-        if (n) { escolhas.delete(contato); return [await porAssunto(pendente.assunto, pendente.itens[n - 1])]; }
+        if (n) {
+          escolhas.delete(contato);
+          const saida = [await porAssunto(pendente.assunto, pendente.itens[n - 1])];
+          // Pergunta com vários itens: depois de escolher um, vem a lista do próximo.
+          if (pendente.resto?.length) saida.push(perguntar(contato, pendente.resto[0], pendente.resto.slice(1)));
+          return saida;
+        }
       }
       escolhas.delete(contato);
 
       const [obras, materiais] = await Promise.all([consultas.listarObras(), consultas.listarMateriais()]);
+      const varios = await variosMateriais(contato, texto, obras, materiais);
+      if (varios) return varios;
       const r = interpretar(texto, obras, materiais);
       if (r.candidatas?.length > 1) {
         if (escolhas.size > 100) escolhas.delete(escolhas.keys().next().value);
