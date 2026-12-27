@@ -60,3 +60,11 @@ test('vários materiais numa mensagem: responde cada um e pergunta só o ambígu
   // Só um material no pedido: segue o caminho de sempre.
   assert.match((await c.responder('dono', 'estoque de areia'))[0], /\*Areia média\*/);
 });
+
+test('esperando: número de uma lista vale sem "bot"', async () => {
+  const c = criarConversa({ consultas: falso() });
+  assert.equal(c.esperando('dono', '2'), false);
+  await c.responder('dono', 'tem cimento?');
+  assert.equal(c.esperando('dono', '2'), true);
+  assert.equal(c.esperando('dono', 'beleza'), false);
+});

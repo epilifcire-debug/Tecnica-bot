@@ -59,3 +59,10 @@ export function comandoGrupo(texto) {
   if (/^(desativar|desligar) (o )?bot$/.test(t)) return 'desativar';
   return null;
 }
+
+// Palavra de chamada, como uma Alexa: "bot, tem cimento?" → "tem cimento?". Sem "bot" no começo → null.
+// Aceita "ei bot", "ô bot" e o que o Whisper às vezes escreve ("boot", "bote").
+export function chamada(texto) {
+  const m = String(texto || '').match(/^\s*(?:(?:ei|oi|ô|o|e aí|alô)[\s,]+)?(?:bot|boot|bote|bóti)(?![\p{L}\p{N}])[\s,.:;!?-]*/iu);
+  return m ? String(texto).slice(m[0].length).trim() : null;
+}

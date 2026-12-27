@@ -88,5 +88,11 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     }
   }
 
-  return { responder };
+  // Tem lista numerada esperando resposta? Aí "2" vale mesmo sem dizer "bot".
+  const esperando = (contato, texto) => {
+    const p = escolhas.get(contato);
+    return Boolean(p && agora() < p.ate && escolhaNumero(texto, p.itens.length));
+  };
+
+  return { responder, esperando };
 }

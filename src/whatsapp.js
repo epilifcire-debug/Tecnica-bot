@@ -7,7 +7,7 @@ import { log, logBaileys } from './log.js';
 import { criarConversa } from './conversa.js';
 import { transcrever } from './transcricao.js';
 import { faxina, marcarEnviado, marcarFalha, reservarLote } from './fila.js';
-import { comandoGrupo, liberado, normalizarTelefone, semNonoDigito, tempoDigitando } from './texto.js';
+import { chamada, comandoGrupo, liberado, normalizarTelefone, semNonoDigito, tempoDigitando } from './texto.js';
 
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 const sorteio = (a, b) => Math.round(a + Math.random() * Math.max(0, b - a));
@@ -167,7 +167,7 @@ export function criarBot() {
       await q('UPDATE wa_estado SET grupo_jid=$1, grupo_nome=$2, atualizado_em=now() WHERE id=1', [jid, nome]);
       grupoAtivo = jid;
       log.info(`Grupo ativado: ${nome}`);
-      return responder(atual, jid, '✅ Pronto! A partir de agora eu respondo aqui neste grupo.\nManda *menu* pra ver o que eu sei.', msg);
+      return responder(atual, jid, '✅ Pronto! A partir de agora eu respondo aqui neste grupo quando me chamarem com *bot*.\nExemplo: *bot, tem cimento?* · Manda *bot menu* pra ver o que eu sei.', msg);
     }
     if (jid !== grupoAtivo) return;
     await q('UPDATE wa_estado SET grupo_jid=NULL, grupo_nome=NULL, atualizado_em=now() WHERE id=1');
@@ -196,11 +196,14 @@ export function criarBot() {
         log.warn(`Áudio não transcrito: ${e.message}`);
         return r('Não consegui ouvir esse áudio 🎧\nPode mandar de novo ou digitar?');
       }
-      if (!texto) return r('Não ouvi nada nesse áudio 🤔 Pode mandar de novo?');
-      await r(`🎧 Entendi: "${texto.slice(0, 300)}"`);
+      if (!texto) return; // áudio sem fala: sem "bot", fica calado
     }
     if (!texto) return;
-    for (const t of await conversa.responder(contato, texto)) await r(t);
+    // Só responde quando chamam: "bot, ..." (como uma Alexa). Exceção: o número de uma lista que o bot mandou.
+    const pedido = chamada(texto);
+    if (pedido === null && !conversa.esperando(contato, texto)) return;
+    if (audio) await r(`🎧 Entendi: "${texto.slice(0, 300)}"`);
+    for (const t of await conversa.responder(contato, pedido ?? texto)) await r(t);
   }
 
   async function enviarTexto(atual, jid, texto, citar) {

@@ -45,3 +45,15 @@ test('comandoGrupo só aceita a frase sozinha', async () => {
   assert.equal(comandoGrupo('vou ativar bot amanhã'), null);
   assert.equal(comandoGrupo('tem cimento?'), null);
 });
+
+test('chamada: só responde quando começa com "bot"', async () => {
+  const { chamada } = await import('../src/texto.js');
+  assert.equal(chamada('Bot, tem cimento?'), 'tem cimento?');
+  assert.equal(chamada('bot tem areia fina e brita 1'), 'tem areia fina e brita 1');
+  assert.equal(chamada('Ei bot: materiais'), 'materiais');
+  assert.equal(chamada('Boot, tem cimento.'), 'tem cimento.');
+  assert.equal(chamada('bot'), '');
+  assert.equal(chamada('tem cimento?'), null);
+  assert.equal(chamada('o robô bot tem'), null);
+  assert.equal(chamada('botafogo ganhou'), null);
+});

@@ -6,7 +6,7 @@ const STATUS = { orcamento: 'em orçamento', planejamento: 'em planejamento', em
 const numerada = (lista) => lista.map((o, i) => `${i + 1}. ${o.nome}`).join('\n');
 const corta = (t, n = 220) => { const s = String(t || '').trim().replace(/\s+/g, ' '); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
-export const MENU = 'Posso te ajudar com:\n\n📊 *resumo* · obras e caixa do mês\n🏗️ *obra <nome>* · andamento e último diário\n📅 *contas* · o que vence na semana\n📦 *estoque* · o que está acabando, ou *estoque de* + nome do material\n🧾 *materiais da obra <nome>* · o que saiu e o que foi comprado\n\nPode digitar ou mandar áudio 🎙️';
+export const MENU = 'Me chame começando com *bot*, por exemplo: *bot, tem cimento e areia?*\n\nPosso te ajudar com:\n\n📊 *resumo* · obras e caixa do mês\n🏗️ *obra <nome>* · andamento e último diário\n📅 *contas* · o que vence na semana\n📦 *estoque* · o que está acabando, ou *estoque de* + nome do material\n🧾 *materiais da obra <nome>* · o que saiu e o que foi comprado\n\nPode digitar ou mandar áudio 🎙️';
 
 export function textoResumo(r) {
   const linhas = [
@@ -72,7 +72,7 @@ export function textoEstoque({ itens, total }) {
   return [`📦 *Estoque baixo* · ${itens.length} de ${total} materiais`, '',
     ...itens.slice(0, 15).map((i) => `• ${corta(i.nome, 50)}: ${qtd(i.estoque_atual)} ${i.unidade} (mín. ${qtd(i.estoque_minimo)})`),
     ...(itens.length > 15 ? [`… e mais ${itens.length - 15}`] : []),
-    '', 'Para ver um item, manda *estoque de* e o nome do material.'].join('\n');
+    '', 'Para ver um item, manda *bot, estoque de* e o nome do material.'].join('\n');
 }
 
 export function textoMaterial(m) {
