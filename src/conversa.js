@@ -36,7 +36,7 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     const materiais = await consultas.listarMateriais();
     const itens = pedido.partes.map((p) => {
       const m = acharMaterial(p.texto, materiais);
-      return { quantidade: p.quantidade, descricao: m ? m.nome : p.texto, unidade: m && (p.peca || !p.unidade) ? m.unidade : (p.unidade || 'un'), materialId: m?.id ?? null };
+      return { quantidade: p.quantidade, descricao: m ? m.nome : p.texto, unidade: (m && (p.peca || !p.unidade) ? m.unidade : p.unidade) || 'un', materialId: m?.id ?? null };
     });
     const req = { itens, solicitante: nome || 'WhatsApp' };
     const obras = await consultas.listarObras();

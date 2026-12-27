@@ -52,7 +52,7 @@ export async function contas(agora = new Date()) {
 let cacheMateriais = null;
 export async function listarMateriais() {
   if (cacheMateriais && Date.now() - cacheMateriais.em < 60_000) return cacheMateriais.lista;
-  const { rows } = await q(`SELECT id, nome FROM ${T()}.materiais WHERE ativo`);
+  const { rows } = await q(`SELECT id, nome, unidade FROM ${T()}.materiais WHERE ativo`);
   cacheMateriais = { em: Date.now(), lista: rows };
   return rows;
 }
