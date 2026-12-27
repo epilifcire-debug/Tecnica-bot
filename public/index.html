@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09090B">
+  <title>Bot Técnica · Painel</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main id="tela-login" class="login oculto">
+    <form id="form-login" class="cartao-login" novalidate>
+      <div class="marca">
+        <img src="/icons/logo.svg" alt="">
+        <div><h1 data-nome>Bot Técnica</h1><p>WhatsApp do dono · Técnica Engenharia</p></div>
+      </div>
+      <label for="usuario">Usuário ou e-mail</label>
+      <input id="usuario" name="usuario" autocomplete="username" autocapitalize="none" required>
+      <label for="senha">Senha</label>
+      <input id="senha" name="senha" type="password" autocomplete="current-password" required>
+      <p class="erro-form" id="erro-login" role="alert"></p>
+      <button class="botao largo" type="submit">Entrar no painel</button>
+      <div class="assinatura"><a href="https://www.efcsys.com" target="_blank" rel="noopener">by: efcsys</a><span class="versao" data-versao></span></div>
+    </form>
+  </main>
+
+  <div id="tela-app" class="app oculto">
+    <header class="topo">
+      <img src="/icons/logo.svg" alt="">
+      <h1 data-nome>Bot Técnica</h1>
+      <span id="chip" class="chip">carregando</span>
+      <button id="sair" class="botao claro" type="button">Sair</button>
+    </header>
+
+    <section class="grade duas">
+      <article class="cartao">
+        <h2>WhatsApp</h2>
+        <p class="sub" id="conexao-sub">Conferindo a conexão…</p>
+        <div class="conexao" id="conexao">
+          <div class="esqueleto" style="width:240px;height:240px"></div>
+        </div>
+      </article>
+      <div class="grade">
+        <article class="cartao">
+          <h2>Desde o último reinício</h2>
+          <div class="numeros">
+            <div class="numero"><b id="n-recebidas">0</b><span>perguntas do dono</span></div>
+            <div class="numero"><b id="n-enviadas">0</b><span>respostas enviadas</span></div>
+            <div class="numero"><b id="n-codigos">0</b><span>códigos de senha (24 h)</span></div>
+            <div class="numero"><b id="n-memoria">0</b><span>MB de memória</span></div>
+          </div>
+        </article>
+        <article class="cartao">
+          <h2>Como está ligado</h2>
+          <p class="sub">Esses ajustes ficam nas variáveis do app na Shard.</p>
+          <ul class="linhas">
+            <li><span>Números do dono liberados</span><b id="l-donos">…</b></li>
+            <li><span>Transcrição de áudio</span><b id="l-audio">…</b></li>
+            <li><span>Código de senha pelo WhatsApp</span><b id="l-envio">…</b></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <footer class="rodape"><a href="https://www.efcsys.com" target="_blank" rel="noopener">by: efcsys</a><span class="versao" data-versao></span></footer>
+  </div>
+
+  <div id="aviso-versao" class="aviso oculto" role="status">
+    <p><b>Versão nova do painel.</b> Atualize para usar.</p>
+    <button class="botao" type="button" id="atualizar">Atualizar</button>
+  </div>
+</body>
+</html>

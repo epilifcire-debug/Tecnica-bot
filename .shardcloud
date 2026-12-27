@@ -1,0 +1,6 @@
+DISPLAY_NAME=Bot Tecnica
+DESCRIPTION=Bot de WhatsApp do dono da Tecnica Engenharia: obras, caixa, contas e materiais por texto ou audio transcrito
+MAIN=src/index.js
+MEMORY=256
+VERSION=recommended
+SUBDOMAIN=bottecnica
