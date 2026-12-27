@@ -11,7 +11,7 @@ export async function garantirTabelas() {
   await q(`CREATE TABLE IF NOT EXISTS ${s}.wa_estado(id int PRIMARY KEY CHECK (id = 1), estado text NOT NULL DEFAULT 'desconectado', numero text, atualizado_em timestamptz NOT NULL DEFAULT now())`);
   await q(`INSERT INTO ${s}.wa_estado(id) VALUES (1) ON CONFLICT DO NOTHING`);
   // O QR fica aqui para a tela de admin do próprio Técnica mostrar (o bot não tem página web).
-  await q(`ALTER TABLE ${s}.wa_estado ADD COLUMN IF NOT EXISTS qr_svg text, ADD COLUMN IF NOT EXISTS pedir_qr boolean NOT NULL DEFAULT false`);
+  await q(`ALTER TABLE ${s}.wa_estado ADD COLUMN IF NOT EXISTS qr_svg text, ADD COLUMN IF NOT EXISTS pedir_qr boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS grupo_jid text, ADD COLUMN IF NOT EXISTS grupo_nome text`);
   // Fila usada só pelo servidor do Técnica para mandar o código de recuperar senha.
   await q(`CREATE TABLE IF NOT EXISTS ${s}.saida(
     id bigserial PRIMARY KEY,
@@ -36,7 +36,7 @@ async function liberarParaApp(s) {
   if (!papel || !(await q('SELECT 1 FROM pg_roles WHERE rolname = $1', [papel])).rowCount) return;
   const p = `"${papel.replace(/"/g, '')}"`;
   await q(`GRANT USAGE ON SCHEMA ${s} TO ${p}`);
-  await q(`GRANT SELECT (id, estado, numero, qr_svg, atualizado_em), UPDATE (pedir_qr) ON ${s}.wa_estado TO ${p}`);
+  await q(`GRANT SELECT (id, estado, numero, qr_svg, atualizado_em, grupo_nome), UPDATE (pedir_qr, grupo_jid, grupo_nome) ON ${s}.wa_estado TO ${p}`);
   await q(`GRANT INSERT (telefone, texto, chave, origem) ON ${s}.saida TO ${p}`);
   await q(`GRANT USAGE ON SEQUENCE ${s}.saida_id_seq TO ${p}`);
 }

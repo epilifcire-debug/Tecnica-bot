@@ -7,11 +7,13 @@ import { log, logBaileys } from './log.js';
 import { criarConversa } from './conversa.js';
 import { transcrever } from './transcricao.js';
 import { faxina, marcarEnviado, marcarFalha, reservarLote } from './fila.js';
-import { liberado, normalizarTelefone, semNonoDigito, tempoDigitando } from './texto.js';
+import { comandoGrupo, liberado, normalizarTelefone, semNonoDigito, tempoDigitando } from './texto.js';
 
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 const sorteio = (a, b) => Math.round(a + Math.random() * Math.max(0, b - a));
-const ignorarJid = (jid) => isJidGroup(jid) || isJidBroadcast(jid) || isJidStatusBroadcast(jid) || isJidNewsletter(jid);
+// Grupos passam: o bot responde no grupo ativado (wa_estado.grupo_jid) e fica calado nos outros.
+const ignorarJid = (jid) => isJidBroadcast(jid) || isJidStatusBroadcast(jid) || isJidNewsletter(jid);
+const foneDe = (...jids) => jids.find((j) => j?.endsWith('@s.whatsapp.net'))?.split('@')[0] ?? null;
 
 const textoDa = (m) => m?.conversation || m?.extendedTextMessage?.text || m?.ephemeralMessage?.message?.extendedTextMessage?.text
   || m?.ephemeralMessage?.message?.conversation || m?.buttonsResponseMessage?.selectedDisplayText
@@ -22,6 +24,7 @@ export function criarBot() {
   const conversa = criarConversa();
   const jids = new Map();
   const vistas = new Set(); // ids já tratados: o WhatsApp reentrega mensagem depois de reconectar
+  let grupoAtivo = null; // jid do grupo da Técnica, lido do banco
   let sock = null, credsRegistradas = false, codigoPedido = false, tentativa = 0, qrs = 0, parando = false, filaRodando = false, timerFila = null, timerFaxina = null, timerPedido = null;
 
   const gravarEstado = (e) => q('UPDATE wa_estado SET estado=$1, numero=$2, qr_svg=$3, atualizado_em=now() WHERE id=1', [e, estado.numero, estado.qrSvg]).catch(() => {});
@@ -130,27 +133,49 @@ export function criarBot() {
       if (id && vistas.has(id)) continue;
       if (id) { vistas.add(id); if (vistas.size > 500) vistas.delete(vistas.values().next().value); }
 
-      // Primeiro de tudo: só o dono. Os outros ficam sem resposta e sem "visto".
-      const alt = msg.key.remoteJidAlt || '';
-      const telefone = alt.endsWith('@s.whatsapp.net') ? alt.split('@')[0] : jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0] : null;
+      // Primeiro de tudo: só os números liberados. Os outros ficam sem resposta e sem "visto".
+      const grupo = isJidGroup(jid);
+      if (grupo && jid !== grupoAtivo && !comandoGrupo(textoDa(msg.message))) continue; // outro grupo: calado
+      const telefone = grupo ? foneDe(msg.key.participantAlt, msg.key.participant) : foneDe(msg.key.remoteJidAlt, jid);
       if (!liberado(telefone, config.donos)) {
-        log.info(`Mensagem de número não liberado (${telefone ? mascarar(telefone) : 'sem telefone'}) ignorada`);
+        if (!grupo) log.info(`Mensagem de número não liberado (${telefone ? mascarar(telefone) : 'sem telefone'}) ignorada`);
         continue;
       }
       estado.recebidas += 1;
       atual.readMessages([msg.key]).catch(() => {});
-      tratar(atual, jid, telefone, msg).catch((e) => log.error(`Mensagem do dono: ${e.message}`));
+      const comando = grupo && comandoGrupo(textoDa(msg.message));
+      if (comando) { trocarGrupo(atual, jid, comando, msg).catch((e) => log.error(`Grupo: ${e.message}`)); continue; }
+      tratar(atual, jid, telefone, msg, grupo).catch((e) => log.error(`Mensagem do dono: ${e.message}`));
     }
   }
 
-  async function tratar(atual, jid, telefone, msg) {
+  // "ativar bot" num grupo faz dele o grupo da Técnica (só um por vez); "desativar bot" desliga.
+  async function trocarGrupo(atual, jid, comando, msg) {
+    if (comando === 'ativar') {
+      const nome = (await atual.groupMetadata(jid).catch(() => null))?.subject?.slice(0, 100) || 'Grupo';
+      await q('UPDATE wa_estado SET grupo_jid=$1, grupo_nome=$2, atualizado_em=now() WHERE id=1', [jid, nome]);
+      grupoAtivo = jid;
+      log.info(`Grupo ativado: ${nome}`);
+      return responder(atual, jid, '✅ Pronto! A partir de agora eu respondo aqui neste grupo.\nManda *menu* pra ver o que eu sei.', msg);
+    }
+    if (jid !== grupoAtivo) return;
+    await q('UPDATE wa_estado SET grupo_jid=NULL, grupo_nome=NULL, atualizado_em=now() WHERE id=1');
+    grupoAtivo = null;
+    log.info('Grupo desativado');
+    return responder(atual, jid, '👋 Combinado, parei de responder neste grupo. Pra voltar, manda *ativar bot*.', msg);
+  }
+
+  async function tratar(atual, jid, telefone, msg, grupo = false) {
+    const r = (texto) => responder(atual, jid, texto, grupo ? msg : undefined);
+    // No grupo a conversa é do grupo: o que um pediu, o outro pode responder ("2").
+    const contato = grupo ? jid : telefone;
     const m = msg.message.ephemeralMessage?.message || msg.message.viewOnceMessageV2?.message || msg.message;
     const audio = m.audioMessage || (m.documentMessage?.mimetype?.startsWith('audio/') ? m.documentMessage : null);
     let texto = textoDa(m).trim();
     if (audio) {
       const bytes = Number(audio.fileLength || 0), segundos = Number(audio.seconds || 0);
       if (bytes > config.audioMaxBytes || segundos > config.audioMaxSegundos) {
-        return responder(atual, jid, `Esse áudio ficou grande demais pra mim 😅\nManda um de até ${Math.round(config.audioMaxSegundos / 60)} minutos, ou digita.`);
+        return r(`Esse áudio ficou grande demais pra mim 😅\nManda um de até ${Math.round(config.audioMaxSegundos / 60)} minutos, ou digita.`);
       }
       try {
         const arquivo = await downloadMediaMessage({ ...msg, message: m }, 'buffer', {}, { logger: logBaileys, reuploadRequest: atual.updateMediaMessage });
@@ -158,25 +183,25 @@ export function criarBot() {
         texto = await transcrever(arquivo, { mimetype: audio.mimetype || 'audio/ogg' });
       } catch (e) {
         log.warn(`Áudio não transcrito: ${e.message}`);
-        return responder(atual, jid, 'Não consegui ouvir esse áudio 🎧\nPode mandar de novo ou digitar?');
+        return r('Não consegui ouvir esse áudio 🎧\nPode mandar de novo ou digitar?');
       }
-      if (!texto) return responder(atual, jid, 'Não ouvi nada nesse áudio 🤔 Pode mandar de novo?');
-      await responder(atual, jid, `🎧 Entendi: "${texto.slice(0, 300)}"`);
+      if (!texto) return r('Não ouvi nada nesse áudio 🤔 Pode mandar de novo?');
+      await r(`🎧 Entendi: "${texto.slice(0, 300)}"`);
     }
     if (!texto) return;
-    for (const r of await conversa.responder(telefone, texto)) await responder(atual, jid, r);
+    for (const t of await conversa.responder(contato, texto)) await r(t);
   }
 
-  async function enviarTexto(atual, jid, texto) {
+  async function enviarTexto(atual, jid, texto, citar) {
     if (atual !== sock || estado.estado !== 'conectado') throw new Error('whatsapp_desconectado');
     await atual.sendPresenceUpdate('composing', jid).catch(() => {});
     await dorme(tempoDigitando(texto));
     await atual.sendPresenceUpdate('paused', jid).catch(() => {});
-    await atual.sendMessage(jid, { text: texto });
+    await atual.sendMessage(jid, { text: texto }, citar ? { quoted: citar } : undefined);
     estado.enviadas += 1;
   }
 
-  const responder = (atual, jid, texto) => enviarTexto(atual, jid, texto).catch((e) => log.warn(`Não consegui responder: ${e.message}`));
+  const responder = (atual, jid, texto, citar) => enviarTexto(atual, jid, texto, citar).catch((e) => log.warn(`Não consegui responder: ${e.message}`));
 
   async function resolverJid(fone) {
     if (jids.has(fone)) return jids.get(fone);
@@ -229,7 +254,10 @@ export function criarBot() {
       timerFaxina = setInterval(() => { faxina().catch(() => {}); }, 6 * 3600_000);
       timerFaxina.unref();
       // Botão "Gerar novo QR" da tela de admin do Técnica.
+      const lerGrupo = () => q('SELECT grupo_jid FROM wa_estado WHERE id = 1').then(({ rows }) => { grupoAtivo = rows[0]?.grupo_jid ?? null; }).catch(() => {});
+      await lerGrupo();
       timerPedido = setInterval(async () => {
+        await lerGrupo(); // o Técnica pode desativar o grupo pela tela de admin
         const { rowCount } = await q('UPDATE wa_estado SET pedir_qr = false WHERE id = 1 AND pedir_qr RETURNING 1').catch(() => ({ rowCount: 0 }));
         if (rowCount && estado.estado !== 'conectado') { log.info('QR novo pedido pela tela do Técnica'); await this.novoQr().catch(() => {}); }
       }, 10_000);

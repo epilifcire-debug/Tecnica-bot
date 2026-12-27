@@ -51,3 +51,11 @@ export function liberado(telefone, donos) {
   if (!telefone || !donos?.length) return false;
   return donos.some((n) => n === telefone || semNonoDigito(n) === telefone || semNonoDigito(telefone) === n);
 }
+
+// Comando para ligar/desligar o bot num grupo. Só a frase sozinha, para não disparar no meio de conversa.
+export function comandoGrupo(texto) {
+  const t = normalizar(texto);
+  if (/^(ativar|ligar) (o )?bot$/.test(t)) return 'ativar';
+  if (/^(desativar|desligar) (o )?bot$/.test(t)) return 'desativar';
+  return null;
+}

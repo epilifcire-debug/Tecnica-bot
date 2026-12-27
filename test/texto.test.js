@@ -36,3 +36,12 @@ test('só o dono conversa; lista vazia é ninguém', async () => {
   assert.equal(liberado('557999990000', ['5579999990000']), true); // WhatsApp sem o nono dígito
   assert.equal(liberado('5579988887777', ['5579999990000']), false);
 });
+
+test('comandoGrupo só aceita a frase sozinha', async () => {
+  const { comandoGrupo } = await import('../src/texto.js');
+  assert.equal(comandoGrupo('Ativar bot'), 'ativar');
+  assert.equal(comandoGrupo('ativar o bot!'), 'ativar');
+  assert.equal(comandoGrupo('Desativar Bot'), 'desativar');
+  assert.equal(comandoGrupo('vou ativar bot amanhã'), null);
+  assert.equal(comandoGrupo('tem cimento?'), null);
+});
