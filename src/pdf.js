@@ -9,25 +9,20 @@ const ORIENTACOES = [
 ];
 const qtd = (v) => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 
-function barras(doc, x, y, w, h, cor) {
-  const alt = h * 0.24, gap = (h - alt * 3) / 2;
-  for (let i = 0; i < 3; i += 1) doc.roundedRect(x, y + i * (alt + gap), w, alt, alt * 0.15).fill(cor);
-}
-
-// "T≡CNICA": o E da marca são as três barras.
-function logo(doc, x, y) {
-  barras(doc, x, y + 2, 46, 34, '#FFFFFF');
-  const lx = x + 62;
-  doc.font('Helvetica-Bold').fontSize(36).fillColor('#FFFFFF');
-  doc.text('T', lx, y, { lineBreak: false });
-  const ex = lx + doc.widthOfString('T') + 1;
-  barras(doc, ex, y + 6, 20, 25.5, '#FFFFFF');
-  doc.text('CNICA', ex + 23, y, { lineBreak: false });
-  doc.font('Helvetica').fontSize(10).fillColor('#FFFFFF').text('GESTÃO DE OBRAS', lx + 4, y + 38, { characterSpacing: 4.2, lineBreak: false });
-}
+// Logo oficial, tirada do modelo de solicitação de cotação da Técnica (fundo transparente).
+const LOGO = new URL('../assets/logo-header.png', import.meta.url);
+const ICONE = new URL('../assets/logo-rodape.png', import.meta.url);
+let imagens;
+const carregar = async () => {
+  if (imagens) return imagens;
+  const { readFile } = await import('node:fs/promises');
+  imagens = { logo: await readFile(LOGO), icone: await readFile(ICONE) };
+  return imagens;
+};
 
 export async function pdfSolicitacao({ numero, obra, data, solicitante, prazoRetorno, localEntrega, dataNecessaria, itens }) {
   const { default: PDFDocument } = await import('pdfkit');
+  const img = await carregar();
   const doc = new PDFDocument({ size: 'A4', margin: 0, bufferPages: true, info: { Title: `S.C ${numero} - Obra ${obra}`, Author: 'TÉCNICA Engenharia' } });
   const partes = [];
   doc.on('data', (b) => partes.push(b));
@@ -35,17 +30,17 @@ export async function pdfSolicitacao({ numero, obra, data, solicitante, prazoRet
   const W = doc.page.width, M = 40, CW = W - 2 * M;
 
   // Cabeçalho preto com a marca e a etiqueta amarela.
-  doc.rect(0, 0, W, 64).fill(PRETO);
-  doc.rect(0, 64, W, 3.5).fill(AMARELO);
-  logo(doc, M, 13);
+  doc.rect(0, 0, W, 66).fill(PRETO);
+  doc.rect(0, 66, W, 3.5).fill(AMARELO);
+  doc.image(img.logo, M + 2, 16, { width: 222 });
   const etiqueta = `S.C ${numero} - OBRA ${obra.toUpperCase()}`.slice(0, 60);
   doc.font('Helvetica-Bold').fontSize(7.5);
   const ew = Math.max(150, doc.widthOfString(etiqueta) + 28);
-  doc.roundedRect(W - M - ew, 25, ew, 24, 5).fill(AMARELO);
-  doc.fillColor(PRETO).text(etiqueta, W - M - ew, 33.5, { width: ew, align: 'center', lineBreak: false });
+  doc.roundedRect(W - M - ew, 27, ew, 25, 5).fill(AMARELO);
+  doc.fillColor(PRETO).text(etiqueta, W - M - ew, 36, { width: ew, align: 'center', lineBreak: false });
 
   // Quadro de dados.
-  let y = 82;
+  let y = 88;
   const linhaH = 27, c1 = 75, c2 = 165, c3 = 83, c4 = CW - c1 - c2 - c3;
   const campos = [['OBRA / CENTRO DE CUSTO', obra, 'DATA DA SOLICITAÇÃO', data], ['SOLICITANTE', solicitante, 'PRAZO PARA RETORNO', prazoRetorno],
     ['LOCAL DE ENTREGA', localEntrega, 'DATA NECESSÁRIA', dataNecessaria]];
@@ -105,7 +100,7 @@ export async function pdfSolicitacao({ numero, obra, data, solicitante, prazoRet
     doc.switchToPage(p);
     const fy = doc.page.height - 50;
     doc.moveTo(M, fy).lineTo(W - M, fy).lineWidth(0.6).stroke(BORDA);
-    barras(doc, M, fy + 8, 22, 15, PRETO);
+    doc.image(img.icone, M, fy + 7, { width: 19 });
     doc.font('Helvetica').fontSize(6.8).fillColor(SUAVE).text('Solicitação de cotação — TÉCNICA Engenharia', M + 30, fy + 12, { lineBreak: false });
     doc.text(`Página ${p + 1}`, W - M - 80, fy + 12, { width: 80, align: 'right', lineBreak: false });
   }
