@@ -1,7 +1,7 @@
 import { config } from './config.js';
-import { q } from './db.js';
+import { db, q } from './db.js';
 
-// Só leitura no schema da Técnica. O usuário do banco do bot não tem permissão de escrita lá.
+// Leitura no schema da Técnica. A única escrita é a requisição de compra (rascunho de OC), liberada só para isso.
 const T = () => config.banco.tecnica;
 
 // "Hoje" no fuso de Aracaju, como AAAA-MM-DD.
@@ -88,4 +88,24 @@ export async function materiaisDaObra(id) {
         WHERE oc.obra_id = $1 AND oc.situacao <> 'cancelada' ORDER BY oc.data_emissao DESC, i.ordem LIMIT 6`, [id]),
   ]);
   return o.rows[0] ? { nome: o.rows[0].nome, saidas: saidas.rows, compras: compras.rows } : null;
+}
+
+// Requisição de compra pelo WhatsApp = OC em rascunho, fornecedor a definir. O engenheiro completa na aba Compras.
+export async function criarRequisicao({ obraId, itens, solicitante }) {
+  const c = await db().connect();
+  try {
+    await c.query('BEGIN');
+    const objeto = itens.map((i) => i.descricao).join('; ').slice(0, 300);
+    // created_by vai nulo de propósito: o bot não tem login na Técnica.
+    const { rows: [oc] } = await c.query(
+      `INSERT INTO ${T()}.ordens_compra (obra_id, situacao, fornecedor_nome, objeto, solicitante, observacoes, created_by)
+       VALUES ($1, 'rascunho', 'A definir', $2, $3, 'Requisição feita pelo WhatsApp (bot)', NULL) RETURNING id, numero, ano`,
+      [obraId, objeto, String(solicitante || 'WhatsApp').slice(0, 80)]);
+    for (const [ordem, i] of itens.entries()) {
+      await c.query(`INSERT INTO ${T()}.oc_itens (oc_id, ordem, descricao, unidade, quantidade) VALUES ($1, $2, $3, $4, $5)`,
+        [oc.id, ordem + 1, i.descricao.slice(0, 200), i.unidade, i.quantidade]);
+    }
+    await c.query('COMMIT');
+    return oc;
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
 }

@@ -3,10 +3,10 @@ const moeda = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency',
 const ddmm = (d) => { if (!d) return '—'; const s = d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10); return `${s.slice(8, 10)}/${s.slice(5, 7)}`; };
 const pct = (v) => `${Math.round(Number(v || 0))}%`;
 const STATUS = { orcamento: 'em orçamento', planejamento: 'em planejamento', em_andamento: 'em andamento', pausada: 'pausada', concluida: 'concluída', cancelada: 'cancelada' };
-const numerada = (lista) => lista.map((o, i) => `${i + 1}. ${o.nome}`).join('\n');
+export const numerada = (lista) => lista.map((o, i) => `${i + 1}. ${o.nome}`).join('\n');
 const corta = (t, n = 220) => { const s = String(t || '').trim().replace(/\s+/g, ' '); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
-export const MENU = 'Me chame começando com *bot*, por exemplo: *bot, tem cimento e areia?*\n\nPosso te ajudar com:\n\n📊 *resumo* · obras e caixa do mês\n🏗️ *obra <nome>* · andamento e último diário\n📅 *contas* · o que vence na semana\n📦 *estoque* · o que está acabando, ou *estoque de* + nome do material\n🧾 *materiais da obra <nome>* · o que saiu e o que foi comprado\n\nPode digitar ou mandar áudio 🎙️';
+export const MENU = 'Me chame começando com *bot*, por exemplo: *bot, tem cimento e areia?*\n\nPosso te ajudar com:\n\n📊 *resumo* · obras e caixa do mês\n🏗️ *obra <nome>* · andamento e último diário\n📅 *contas* · o que vence na semana\n📦 *estoque* · o que está acabando, ou *estoque de* + nome do material\n🧾 *materiais da obra <nome>* · o que saiu e o que foi comprado\n🛒 *preciso de* + itens · requisição de compra (eu leio de volta antes de salvar)\n\nPode digitar ou mandar áudio 🎙️';
 
 export function textoResumo(r) {
   const linhas = [
@@ -102,3 +102,15 @@ export function textoMateriaisObra(o) {
   } else l.push('Nenhuma ordem de compra lançada.');
   return l.join('\n');
 }
+
+export function textoRequisicao({ obra, itens, solicitante }) {
+  return [`🧾 *Requisição de compra* · ${obra.nome}`, '',
+    ...itens.map((i) => `• ${qtd(i.quantidade)} ${i.unidade} · ${corta(i.descricao, 50)}`), '',
+    `Pedido por: ${solicitante}`, '', 'Confirma? Responde *sim* pra salvar ou *não* pra cancelar.'].join('\n');
+}
+export const textoRequisicaoSalva = (oc, obra) => `✅ Requisição salva na obra *${obra.nome}* como pedido de compra${oc.numero ? ` nº ${String(oc.numero).padStart(3, '0')}/${oc.ano}` : ''}, em rascunho.\nFalta escolher o fornecedor e emitir na aba *Compras* da obra.`;
+export const REQ_COMO = 'Pra fazer uma requisição, manda assim:\n*bot, requisição: 10 sacos de cimento e 2 m³ de areia fina para a obra Jardins*';
+export const REQ_SEM_OBRA = 'Pra qual obra é essa requisição? Manda de novo terminando com *para a obra* e o nome dela.';
+export const REQ_SEM_OBRAS = 'Ainda não tem nenhuma obra cadastrada na Técnica 🏗️\nCadastre a obra no sistema e aí eu faço a requisição.';
+export const REQ_CANCELADA = 'Beleza, cancelei. Nada foi salvo 👍';
+export const textoReqObras = (obras) => `Pra qual obra é essa requisição?\n\n${numerada(obras)}\n\nResponde com o número 🙂`;

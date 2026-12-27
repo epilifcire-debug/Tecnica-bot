@@ -46,6 +46,19 @@ try {
       await c.query(`CREATE POLICY bot_leitura ON ${TECNICA}.${t} FOR SELECT TO ${papel} USING (true)`);
       feitas.push(t);
     }
+    // Única escrita: requisição de compra pelo WhatsApp = OC em rascunho com fornecedor "A definir" e seus itens.
+    // Não pode emitir, editar nem apagar OC; created_by vai nulo (o bot não tem login na Técnica).
+    if (feitas.includes('ordens_compra') && feitas.includes('oc_itens')) {
+      await c.query(`GRANT INSERT (obra_id, situacao, fornecedor_nome, objeto, solicitante, observacoes, created_by) ON ${TECNICA}.ordens_compra TO ${papel}`);
+      await c.query(`DROP POLICY IF EXISTS bot_requisicao ON ${TECNICA}.ordens_compra`);
+      await c.query(`CREATE POLICY bot_requisicao ON ${TECNICA}.ordens_compra FOR INSERT TO ${papel}
+        WITH CHECK (situacao = 'rascunho' AND fornecedor_nome = 'A definir' AND created_by IS NULL)`);
+      await c.query(`GRANT INSERT (oc_id, ordem, descricao, unidade, quantidade) ON ${TECNICA}.oc_itens TO ${papel}`);
+      await c.query(`DROP POLICY IF EXISTS bot_requisicao ON ${TECNICA}.oc_itens`);
+      await c.query(`CREATE POLICY bot_requisicao ON ${TECNICA}.oc_itens FOR INSERT TO ${papel}
+        WITH CHECK (EXISTS (SELECT 1 FROM ${TECNICA}.ordens_compra o WHERE o.id = oc_id AND o.situacao = 'rascunho' AND o.fornecedor_nome = 'A definir'))`);
+      feitas.push('requisição de compra');
+    }
     const fn = await c.query(`SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.proname = 'dashboard_resumo' AND p.pronamespace = $1::regnamespace`, [TECNICA]);
     for (const { f } of fn.rows) await c.query(`GRANT EXECUTE ON FUNCTION ${f} TO ${papel}`);
   }

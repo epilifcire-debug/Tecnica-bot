@@ -68,3 +68,31 @@ test('esperando: número de uma lista vale sem "bot"', async () => {
   assert.equal(c.esperando('dono', '2'), true);
   assert.equal(c.esperando('dono', 'beleza'), false);
 });
+
+test('requisição em linguagem natural: pergunta a obra, lê de volta e só salva no sim', async () => {
+  const salvas = [];
+  const MATS2 = [...MATS, { id: 'v', nome: 'Cimento CP V ARI 40kg', unidade: 'saco' }, { id: 't', nome: 'Tubo PVC Esgoto 100mm 6m', unidade: 'barra' }];
+  const c = criarConversa({ consultas: falso({ listarMateriais: async () => MATS2, criarRequisicao: async (r) => { salvas.push(r); return { numero: 1, ano: 2026 }; } }) });
+  const [p] = await c.responder('grupo', 'Estou precisando de 50 sacos de cimento CP5, 3 metros cúbicos de areia e 2 tubos de 100mm de esgoto.', { nome: 'Ana' });
+  assert.match(p, /Pra qual obra/);
+  assert.equal(c.esperando('grupo', '2'), true);
+  const [conf] = await c.responder('grupo', '2');
+  assert.match(conf, /Loja Centro/);
+  assert.match(conf, /50 saco · Cimento CP V ARI 40kg/);
+  assert.match(conf, /3 m³ · Areia/);
+  assert.match(conf, /2 barra · Tubo PVC Esgoto 100mm 6m/);
+  assert.match(conf, /Pedido por: Ana/);
+  assert.equal(salvas.length, 0);
+  assert.equal(c.esperando('grupo', 'sim'), true);
+  assert.match((await c.responder('grupo', 'sim'))[0], /nº 001\/2026/);
+  assert.equal(salvas.length, 1);
+  assert.equal(salvas[0].obraId, 2);
+});
+
+test('requisição cancelada não salva nada', async () => {
+  let salvou = false;
+  const c = criarConversa({ consultas: falso({ criarRequisicao: async () => { salvou = true; } }) });
+  await c.responder('dono', 'requisição: 10 sacos de cimento para a obra Jardins');
+  assert.match((await c.responder('dono', 'não'))[0], /cancelei/);
+  assert.equal(salvou, false);
+});

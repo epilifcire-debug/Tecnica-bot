@@ -203,7 +203,7 @@ export function criarBot() {
     const pedido = chamada(texto);
     if (pedido === null && !conversa.esperando(contato, texto)) return;
     if (audio) await r(`🎧 Entendi: "${texto.slice(0, 300)}"`);
-    for (const t of await conversa.responder(contato, pedido ?? texto)) await r(t);
+    for (const t of await conversa.responder(contato, pedido ?? texto, { nome: msg.pushName })) await r(t);
   }
 
   async function enviarTexto(atual, jid, texto, citar) {

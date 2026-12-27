@@ -25,7 +25,7 @@ function distancia(a, b) {
   return d[a.length][b.length];
 }
 const raiz = (p) => p.replace(/s$/, '');
-const parecida = (p, q) => {
+export const parecida = (p, q) => {
   [p, q] = [raiz(p), raiz(q)];
   return p === q || (p.length >= 4 && q.length >= 4 && distancia(p, q) <= (Math.min(p.length, q.length) >= 7 ? 2 : 1));
 };

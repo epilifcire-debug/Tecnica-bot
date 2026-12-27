@@ -1,5 +1,6 @@
 import * as consultasReais from './consultas.js';
 import { escolhaNumero, interpretar } from './interprete.js';
+import { acharMaterial, ehNao, ehSim, lerRequisicao } from './requisicao.js';
 import * as R from './respostas.js';
 import { log } from './log.js';
 
@@ -50,10 +51,57 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     return saida;
   }
 
-  async function responder(contato, texto) {
+  const guardar = (contato, dados) => {
+    if (escolhas.size > 100) escolhas.delete(escolhas.keys().next().value);
+    escolhas.set(contato, { ...dados, ate: agora() + DEZ_MIN });
+  };
+
+  // Requisição pronta para conferir: lê de volta e espera o "sim". Nada é salvo antes disso.
+  function conferir(contato, req, obra) {
+    const pronta = { ...req, obra };
+    guardar(contato, { assunto: 'req_confirma', itens: [], req: pronta });
+    return R.textoRequisicao(pronta);
+  }
+
+  async function requisicao(contato, pedido, nome) {
+    if (!pedido.partes.length) return [R.REQ_COMO];
+    const materiais = await consultas.listarMateriais();
+    const itens = pedido.partes.map((p) => {
+      const m = acharMaterial(p.texto, materiais);
+      return { quantidade: p.quantidade, descricao: m ? m.nome : p.texto, unidade: m && (p.peca || !p.unidade) ? m.unidade : (p.unidade || 'un') };
+    });
+    const req = { itens, solicitante: nome || 'WhatsApp' };
+    const obras = await consultas.listarObras();
+    if (!obras.length) return [R.REQ_SEM_OBRAS];
+    let obra = null;
+    if (pedido.obraTexto) {
+      const r = interpretar(`obra ${pedido.obraTexto}`, obras, []);
+      obra = r.obra || (r.candidatas?.length === 1 ? r.candidatas[0] : null);
+    } else if (obras.length === 1) obra = obras[0];
+    if (obra) return [conferir(contato, req, obra)];
+    const lista = obras.slice(0, 9);
+    guardar(contato, { assunto: 'req_obra', itens: lista, req });
+    return [R.textoReqObras(lista)];
+  }
+
+  async function responder(contato, texto, { nome } = {}) {
     try {
       const pendente = escolhas.get(contato);
-      if (pendente && agora() < pendente.ate) {
+      if (pendente && agora() < pendente.ate && pendente.assunto === 'req_confirma') {
+        if (ehSim(texto)) {
+          escolhas.delete(contato);
+          const oc = await consultas.criarRequisicao({ obraId: pendente.req.obra.id, itens: pendente.req.itens, solicitante: pendente.req.solicitante });
+          return [R.textoRequisicaoSalva(oc, pendente.req.obra)];
+        }
+        if (ehNao(texto)) { escolhas.delete(contato); return [R.REQ_CANCELADA]; }
+      }
+      if (pendente && agora() < pendente.ate && pendente.assunto === 'req_obra') {
+        const n = escolhaNumero(texto, pendente.itens.length);
+        const r = n ? null : interpretar(`obra ${texto}`, await consultas.listarObras(), []);
+        const obra = n ? pendente.itens[n - 1] : r?.obra;
+        if (obra) return [conferir(contato, pendente.req, obra)];
+      }
+      if (pendente && agora() < pendente.ate && pendente.assunto !== 'req_confirma' && pendente.assunto !== 'req_obra') {
         const n = escolhaNumero(texto, pendente.itens.length);
         if (n) {
           escolhas.delete(contato);
@@ -66,6 +114,8 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
       escolhas.delete(contato);
 
       const [obras, materiais] = await Promise.all([consultas.listarObras(), consultas.listarMateriais()]);
+      const pedido = lerRequisicao(texto, dividirPedido);
+      if (pedido) return await requisicao(contato, pedido, nome);
       const varios = await variosMateriais(contato, texto, obras, materiais);
       if (varios) return varios;
       const r = interpretar(texto, obras, materiais);
@@ -91,7 +141,9 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
   // Tem lista numerada esperando resposta? Aí "2" vale mesmo sem dizer "bot".
   const esperando = (contato, texto) => {
     const p = escolhas.get(contato);
-    return Boolean(p && agora() < p.ate && escolhaNumero(texto, p.itens.length));
+    if (!p || agora() >= p.ate) return false;
+    if (p.assunto === 'req_confirma') return ehSim(texto) || ehNao(texto);
+    return Boolean(escolhaNumero(texto, p.itens.length));
   };
 
   return { responder, esperando };
