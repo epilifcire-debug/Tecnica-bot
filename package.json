@@ -1,6 +1,6 @@
 {
   "name": "tecnica-bot",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Bot de WhatsApp do dono da Técnica Engenharia: responde obras, caixa, contas e materiais por texto ou áudio (transcrito), lendo só a Técnica no banco. by: efcsys",

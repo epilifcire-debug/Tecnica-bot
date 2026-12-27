@@ -18,7 +18,7 @@ if (!/^([a-z0-9]+\.)?[a-z_][a-z0-9_]*$/.test(usuario) || ![SCHEMA, TECNICA].ever
 if (senha.length < 16) { console.error('A senha do DATABASE_URL do bot precisa de 16+ caracteres'); process.exit(1); }
 
 // Só leitura, e só o que o bot responde (dashboard_resumo lê clientes, vistorias e laudos).
-const TABELAS = ['obras', 'obra_etapas', 'rdos', 'tarefas', 'lancamentos', 'clientes', 'orcamentos', 'vistorias', 'laudos', 'materiais', 'material_movimentos', 'ordens_compra', 'oc_itens'];
+const TABELAS = ['obras', 'obra_etapas', 'rdos', 'tarefas', 'lancamentos', 'clientes', 'orcamentos', 'vistorias', 'laudos', 'materiais', 'material_movimentos', 'ordens_compra', 'oc_itens', 'solicitacoes_material', 'solicitacao_itens'];
 
 const c = new pg.Client({ connectionString: admin, ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
 await c.connect();
@@ -46,18 +46,21 @@ try {
       await c.query(`CREATE POLICY bot_leitura ON ${TECNICA}.${t} FOR SELECT TO ${papel} USING (true)`);
       feitas.push(t);
     }
-    // Única escrita: requisição de compra pelo WhatsApp = OC em rascunho com fornecedor "A definir" e seus itens.
-    // Não pode emitir, editar nem apagar OC; created_by vai nulo (o bot não tem login na Técnica).
-    if (feitas.includes('ordens_compra') && feitas.includes('oc_itens')) {
-      await c.query(`GRANT INSERT (obra_id, situacao, fornecedor_nome, objeto, solicitante, observacoes, created_by) ON ${TECNICA}.ordens_compra TO ${papel}`);
-      await c.query(`DROP POLICY IF EXISTS bot_requisicao ON ${TECNICA}.ordens_compra`);
-      await c.query(`CREATE POLICY bot_requisicao ON ${TECNICA}.ordens_compra FOR INSERT TO ${papel}
-        WITH CHECK (situacao = 'rascunho' AND fornecedor_nome = 'A definir' AND created_by IS NULL)`);
-      await c.query(`GRANT INSERT (oc_id, ordem, descricao, unidade, quantidade) ON ${TECNICA}.oc_itens TO ${papel}`);
-      await c.query(`DROP POLICY IF EXISTS bot_requisicao ON ${TECNICA}.oc_itens`);
-      await c.query(`CREATE POLICY bot_requisicao ON ${TECNICA}.oc_itens FOR INSERT TO ${papel}
-        WITH CHECK (EXISTS (SELECT 1 FROM ${TECNICA}.ordens_compra o WHERE o.id = oc_id AND o.situacao = 'rascunho' AND o.fornecedor_nome = 'A definir'))`);
-      feitas.push('requisição de compra');
+    // A OC em rascunho pelo bot foi trocada pela solicitação de material: tira o que tinha sido liberado nas OCs.
+    await c.query(`DROP POLICY IF EXISTS bot_requisicao ON ${TECNICA}.ordens_compra`).catch(() => {});
+    await c.query(`DROP POLICY IF EXISTS bot_requisicao ON ${TECNICA}.oc_itens`).catch(() => {});
+    for (const t of ['ordens_compra', 'oc_itens']) if (feitas.includes(t)) await c.query(`REVOKE INSERT ON ${TECNICA}.${t} FROM ${papel}`);
+    // Única escrita: solicitação de material pelo WhatsApp (só insere, sempre "aberta" e origem whatsapp; gestor muda no app).
+    if (feitas.includes('solicitacoes_material') && feitas.includes('solicitacao_itens')) {
+      await c.query(`GRANT INSERT (obra_id, solicitante, origem, created_by) ON ${TECNICA}.solicitacoes_material TO ${papel}`);
+      await c.query(`DROP POLICY IF EXISTS bot_solicitacao ON ${TECNICA}.solicitacoes_material`);
+      await c.query(`CREATE POLICY bot_solicitacao ON ${TECNICA}.solicitacoes_material FOR INSERT TO ${papel}
+        WITH CHECK (origem = 'whatsapp' AND status = 'aberta' AND created_by IS NULL)`);
+      await c.query(`GRANT INSERT (solicitacao_id, ordem, descricao, unidade, quantidade, material_id) ON ${TECNICA}.solicitacao_itens TO ${papel}`);
+      await c.query(`DROP POLICY IF EXISTS bot_solicitacao ON ${TECNICA}.solicitacao_itens`);
+      await c.query(`CREATE POLICY bot_solicitacao ON ${TECNICA}.solicitacao_itens FOR INSERT TO ${papel}
+        WITH CHECK (EXISTS (SELECT 1 FROM ${TECNICA}.solicitacoes_material s WHERE s.id = solicitacao_id AND s.origem = 'whatsapp' AND s.status = 'aberta'))`);
+      feitas.push('solicitação de material');
     }
     const fn = await c.query(`SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.proname = 'dashboard_resumo' AND p.pronamespace = $1::regnamespace`, [TECNICA]);
     for (const { f } of fn.rows) await c.query(`GRANT EXECUTE ON FUNCTION ${f} TO ${papel}`);

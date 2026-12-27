@@ -6,7 +6,7 @@ const STATUS = { orcamento: 'em orçamento', planejamento: 'em planejamento', em
 export const numerada = (lista) => lista.map((o, i) => `${i + 1}. ${o.nome}`).join('\n');
 const corta = (t, n = 220) => { const s = String(t || '').trim().replace(/\s+/g, ' '); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
-export const MENU = 'Me chame começando com *bot*, por exemplo: *bot, tem cimento e areia?*\n\nPosso te ajudar com:\n\n📊 *resumo* · obras e caixa do mês\n🏗️ *obra <nome>* · andamento e último diário\n📅 *contas* · o que vence na semana\n📦 *estoque* · o que está acabando, ou *estoque de* + nome do material\n🧾 *materiais da obra <nome>* · o que saiu e o que foi comprado\n🛒 *preciso de* + itens · requisição de compra (eu leio de volta antes de salvar)\n\nPode digitar ou mandar áudio 🎙️';
+export const MENU = 'Oi! Eu entendo estes comandos, sempre começando com *bot*:\n\n🛒 *bot, solicitação:* + o material e a obra\n   ex.: *bot, solicitação: 50 sacos de cimento CP5 e 3 m³ de areia para a obra Jardins*\n📊 *bot, cotação:* · em breve\n🧾 *bot, ordem:* · em breve\n\nPode digitar ou mandar áudio 🎙️';
 
 export function textoResumo(r) {
   const linhas = [
@@ -104,13 +104,14 @@ export function textoMateriaisObra(o) {
 }
 
 export function textoRequisicao({ obra, itens, solicitante }) {
-  return [`🧾 *Requisição de compra* · ${obra.nome}`, '',
+  return [`🛒 *Solicitação de material* · ${obra.nome}`, '',
     ...itens.map((i) => `• ${qtd(i.quantidade)} ${i.unidade} · ${corta(i.descricao, 50)}`), '',
     `Pedido por: ${solicitante}`, '', 'Confirma? Responde *sim* pra salvar ou *não* pra cancelar.'].join('\n');
 }
-export const textoRequisicaoSalva = (oc, obra) => `✅ Requisição salva na obra *${obra.nome}* como pedido de compra${oc.numero ? ` nº ${String(oc.numero).padStart(3, '0')}/${oc.ano}` : ''}, em rascunho.\nFalta escolher o fornecedor e emitir na aba *Compras* da obra.`;
-export const REQ_COMO = 'Pra fazer uma requisição, manda assim:\n*bot, requisição: 10 sacos de cimento e 2 m³ de areia fina para a obra Jardins*';
-export const REQ_SEM_OBRA = 'Pra qual obra é essa requisição? Manda de novo terminando com *para a obra* e o nome dela.';
-export const REQ_SEM_OBRAS = 'Ainda não tem nenhuma obra cadastrada na Técnica 🏗️\nCadastre a obra no sistema e aí eu faço a requisição.';
+export const textoRequisicaoSalva = (s, obra) => `✅ Solicitação de material salva na obra *${obra.nome}*.\nEla aparece na aba *Compras* da obra. Segue a planilha pra mandar aos fornecedores 👇`;
+export const LEGENDA_PLANILHA = 'Planilha da solicitação: o fornecedor preenche o preço unitário e devolve.';
+export const EM_BREVE = 'Esse comando ainda está chegando 🚧\nPor enquanto eu faço a *bot, solicitação:*.';
+export const REQ_COMO = 'Pra pedir material, começa com o comando *solicitação*:\n*bot, solicitação: 50 sacos de cimento CP5 e 3 m³ de areia para a obra Jardins*';
+export const REQ_SEM_OBRAS = 'Ainda não tem nenhuma obra cadastrada na Técnica 🏗️\nCadastre a obra no sistema e aí eu faço a solicitação.';
 export const REQ_CANCELADA = 'Beleza, cancelei. Nada foi salvo 👍';
-export const textoReqObras = (obras) => `Pra qual obra é essa requisição?\n\n${numerada(obras)}\n\nResponde com o número 🙂`;
+export const textoReqObras = (obras) => `Pra qual obra é essa solicitação?\n\n${numerada(obras)}\n\nResponde com o número 🙂`;

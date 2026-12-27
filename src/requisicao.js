@@ -1,14 +1,20 @@
 import { normalizar } from './texto.js';
 import { parecida } from './interprete.js';
 
-// "bot, requisição: 10 sacos de cimento..." ou do jeito que o engenheiro fala: "bot, estou precisando de 50 sacos de cimento CP5, ..."
-const GATILHO = new RegExp('^\\s*(?:(?:fazer|faz|abrir|abre|nova|quero)\\s+)?(?:uma\\s+)?(?:'
-  + 'requisi[cç](?:[aã]o|oes|ões)(?:\\s+de\\s+compras?)?'
-  + '|pedido\\s+de\\s+compras?|solicita(?:[cç][aã]o|r)\\s+(?:de\\s+)?compras?'
-  + '|(?:eu\\s+)?(?:estou|to|tô|t[aá]|estamos|a\\s+gente\\s+(?:t[aá]|est[aá]))\\s+precisando(?:\\s+de)?'
-  + '|(?:eu\\s+)?(?:preciso|precisamos|vou\\s+precisar|vamos\\s+precisar)(?:\\s+de)?'
-  + '|(?:quero\\s+|pode\\s+)?(?:pedir|comprar|encomendar)'
-  + ')(?![\\p{L}])[\\s:,.-]*', 'iu');
+// Comandos, sempre depois de "bot": "solicitação: ...", "cotação: ...", "ordem: ...", "estoque: ...". Com ou sem acento e dois-pontos.
+const CMD = /^\s*(solicita(?:[cç](?:[aã]o|[oõ]es)|r)|requisi[cç](?:[aã]o|[oõ]es)|cota[cç](?:[aã]o|[oõ]es)|ordem(?:\s+de\s+compra)?|estoque)(?![\p{L}])[\s:,.-]*/iu;
+export function comando(texto) {
+  const m = String(texto || '').match(CMD);
+  if (!m) return null;
+  const c = normalizar(m[1]);
+  const nome = /^(solicita|requisi)/.test(c) ? 'solicitacao' : c.startsWith('cota') ? 'cotacao' : c.startsWith('ordem') ? 'ordem' : 'estoque';
+  return { nome, resto: String(texto).slice(m[0].length).trim() };
+}
+// Jeito de falar que sobra depois do comando: "estou precisando de", "preciso de"…
+const FALA = /^\s*(?:(?:eu\s+)?(?:estou|to|tô|t[aá]|estamos|a\s+gente\s+(?:t[aá]|est[aá]))\s+precisando(?:\s+de)?|(?:eu\s+)?(?:preciso|precisamos|vou\s+precisar|vamos\s+precisar)(?:\s+de)?|(?:quero\s+)?(?:pedir|comprar))(?![\p{L}])[\s:,.-]*/iu;
+// Sem comando, mas com cara de pedido: o bot ensina o comando em vez de salvar.
+export const pareceSolicitacao = (texto) => FALA.test(String(texto || ''));
+
 const OBRA = /\s*,?\s*(?:(?:para|pra|p\/|na|no)\s+(?:a\s+)?)?obra\s+(.+?)\s*[.!?]*$/i;
 
 const UNIDADES = [
@@ -36,11 +42,9 @@ export function lerItem(parte) {
   return t && quantidade > 0 ? { quantidade, unidade, texto: t, peca } : null;
 }
 
-// Devolve null se não é requisição; senão { obraTexto, partes }.
+// Texto depois de "solicitação:" → { obraTexto, partes }.
 export function lerRequisicao(texto, dividir) {
-  const m = String(texto || '').match(GATILHO);
-  if (!m) return null;
-  let resto = String(texto).slice(m[0].length);
+  let resto = String(texto || '').replace(FALA, '');
   let obraTexto = null;
   const o = resto.match(OBRA);
   if (o) { obraTexto = o[1]; resto = resto.slice(0, o.index); }

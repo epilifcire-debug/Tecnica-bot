@@ -44,5 +44,5 @@ test('materiais: estoque baixo, item e obra', () => {
   assert.match(m, /abaixo do mínimo/); assert.match(m, /• 5 saco · Jardins · 20\/12/);
   const o = textoMateriaisObra({ nome: 'Jardins', saidas: [], compras: [{ descricao: 'Areia', quantidade: '6', unidade: 'm³', numero: 10, ano: 2026, data_emissao: '2026-12-18' }] });
   assert.match(o, /Nada lançado/); assert.match(o, /OC 010\/2026/);
-  assert.match(MENU, /estoque/);
+  assert.match(MENU, /bot, solicitação:/);
 });

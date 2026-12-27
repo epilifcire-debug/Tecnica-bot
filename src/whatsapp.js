@@ -167,7 +167,7 @@ export function criarBot() {
       await q('UPDATE wa_estado SET grupo_jid=$1, grupo_nome=$2, atualizado_em=now() WHERE id=1', [jid, nome]);
       grupoAtivo = jid;
       log.info(`Grupo ativado: ${nome}`);
-      return responder(atual, jid, '✅ Pronto! A partir de agora eu respondo aqui neste grupo quando me chamarem com *bot*.\nExemplo: *bot, tem cimento?* · Manda *bot menu* pra ver o que eu sei.', msg);
+      return responder(atual, jid, '✅ Pronto! A partir de agora eu respondo aqui neste grupo quando me chamarem com *bot*.\nExemplo: *bot, solicitação: 50 sacos de cimento para a obra Jardins* · Manda *bot* pra ver os comandos.', msg);
     }
     if (jid !== grupoAtivo) return;
     await q('UPDATE wa_estado SET grupo_jid=NULL, grupo_nome=NULL, atualizado_em=now() WHERE id=1');
@@ -203,7 +203,12 @@ export function criarBot() {
     const pedido = chamada(texto);
     if (pedido === null && !conversa.esperando(contato, texto)) return;
     if (audio) await r(`🎧 Entendi: "${texto.slice(0, 300)}"`);
-    for (const t of await conversa.responder(contato, pedido ?? texto, { nome: msg.pushName })) await r(t);
+    for (const t of await conversa.responder(contato, pedido ?? texto, { nome: msg.pushName })) {
+      if (typeof t === 'string') await r(t);
+      else await atual.sendMessage(jid, { document: t.documento, fileName: t.nome, caption: t.legenda,
+        mimetype: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }).then((m) => m?.key?.id && minhas.add(m.key.id))
+        .catch((e) => log.warn(`Planilha não enviada: ${e.message}`));
+    }
   }
 
   async function enviarTexto(atual, jid, texto, citar) {
