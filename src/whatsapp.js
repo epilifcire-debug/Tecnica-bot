@@ -206,8 +206,8 @@ export function criarBot() {
     for (const t of await conversa.responder(contato, pedido ?? texto, { nome: msg.pushName })) {
       if (typeof t === 'string') await r(t);
       else await atual.sendMessage(jid, { document: t.documento, fileName: t.nome, caption: t.legenda,
-        mimetype: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }).then((m) => m?.key?.id && minhas.add(m.key.id))
-        .catch((e) => log.warn(`Planilha não enviada: ${e.message}`));
+        mimetype: t.mimetype }).then((m) => m?.key?.id && minhas.add(m.key.id))
+        .catch((e) => log.warn(`Arquivo não enviado: ${e.message}`));
     }
   }
 

@@ -11,7 +11,7 @@ const MATS = [
 ];
 const falso = (extra = {}) => {
   const salvas = [];
-  return { salvas, listarObras: async () => OBRAS, listarMateriais: async () => MATS, criarSolicitacao: async (r) => { salvas.push(r); return { id: 'x' }; }, ...extra };
+  return { salvas, listarObras: async () => OBRAS, listarMateriais: async () => MATS, criarSolicitacao: async (r) => { salvas.push(r); return { id: 'x', numero: 1 }; }, ...extra };
 };
 const EXEMPLO = 'solicitação: Estou precisando de 50 sacos de cimento CP5, 3 metros cúbicos de areia, 3 metros cúbicos de brita, 2 tubos de 100mm de esgoto e 10 tubos de 25mm para água fria.';
 
@@ -19,35 +19,48 @@ test('divide o pedido sem quebrar "2,5mm"', () => {
   assert.deepEqual(dividirPedido('Fio 2,5mm, brita 1 ou cimento CP II-E'), ['Fio 2,5mm', 'brita 1', 'cimento CP II-E']);
 });
 
-test('solicitação do exemplo do engenheiro: pergunta a obra, lê de volta, salva no sim e manda a planilha', async () => {
+test('solicitação do exemplo do engenheiro: pergunta obra, prazos e local, lê de volta, salva no sim e manda o PDF', async () => {
   const cs = falso();
-  const c = criarConversa({ consultas: cs });
+  const c = criarConversa({ consultas: cs, agora: () => Date.parse('2026-12-27T15:00:00Z') });
   const [p] = await c.responder('grupo', EXEMPLO, { nome: 'Ana' });
   assert.match(p, /Pra qual obra/);
   assert.equal(c.esperando('grupo', '2'), true);
-  const [conf] = await c.responder('grupo', '2');
-  assert.match(conf, /Solicitação de material\* · Loja Centro/);
+  assert.match((await c.responder('grupo', '2'))[0], /Até quando os fornecedores/);
+  assert.equal(c.esperando('grupo', '29/12'), true);
+  assert.match((await c.responder('grupo', 'xyz'))[0], /Não entendi a data/);
+  assert.match((await c.responder('grupo', '29/12'))[0], /local de entrega/);
+  assert.match((await c.responder('grupo', 'Barra dos Coqueiros / SE'))[0], /necessário na obra/);
+  const [conf] = await c.responder('grupo', '05/01');
+  assert.match(conf, /Solicitação de cotação\* · Loja Centro/);
   assert.match(conf, /50 saco · Cimento CP V ARI 40kg/);
   assert.match(conf, /3 m³ · Areia\n/);
   assert.match(conf, /3 m³ · Brita\n/);
   assert.match(conf, /2 barra · Tubo PVC Esgoto 100mm 6m/);
   assert.match(conf, /10 barra · Tubo PVC Soldável 25mm 6m/);
-  assert.match(conf, /Pedido por: Ana/);
+  assert.match(conf, /Solicitante: Ana/);
+  assert.match(conf, /até: 29\/12\/2026/);
+  assert.match(conf, /Local de entrega: Barra dos Coqueiros \/ SE/);
+  assert.match(conf, /Data necessária: até 05\/01\/2027/);
   assert.equal(cs.salvas.length, 0);
   const r = await c.responder('grupo', 'sim');
-  assert.match(r[0], /Solicitação de material salva na obra \*Loja Centro\*/);
-  assert.ok(Buffer.isBuffer(r[1].documento) && r[1].documento.subarray(0, 2).toString() === 'PK');
-  assert.match(r[1].nome, /^Solicitacao de material - Loja Centro - .*\.xlsx$/);
+  assert.match(r[0], /S\.C 001\* salva na obra \*Loja Centro\*/);
+  assert.equal(r[1].documento.subarray(0, 4).toString(), '%PDF');
+  assert.equal(r[1].nome, 'S.C 001 - Obra Loja Centro.pdf');
   assert.equal(cs.salvas.length, 1);
   assert.equal(cs.salvas[0].obraId, 2);
+  assert.equal(cs.salvas[0].prazoRetorno, '2026-12-29');
+  assert.equal(cs.salvas[0].dataNecessaria, '2027-01-05');
   assert.equal(cs.salvas[0].itens[0].materialId, 'v');
   assert.equal(cs.salvas[0].itens[1].materialId, null); // "areia" genérica fica como texto livre
 });
 
-test('obra no fim da frase vai direto para a conferência; "não" cancela sem salvar', async () => {
+test('obra no fim da frase pula a pergunta da obra; "não" na conferência cancela sem salvar', async () => {
   const cs = falso();
   const c = criarConversa({ consultas: cs });
-  assert.match((await c.responder('dono', 'solicitacao 10 sacos de cimento para a obra Jardins'))[0], /Residencial Jardins/);
+  assert.match((await c.responder('dono', 'solicitacao 10 sacos de cimento para a obra Jardins'))[0], /Até quando/);
+  await c.responder('dono', 'amanhã');
+  await c.responder('dono', 'obra');
+  assert.match((await c.responder('dono', '7 dias'))[0], /Local de entrega: Residencial Jardins/);
   assert.match((await c.responder('dono', 'não'))[0], /cancelei/);
   assert.equal(cs.salvas.length, 0);
 });
@@ -60,13 +73,12 @@ test('sem comando: lista os comandos; pedido sem comando ensina o "solicitação
   assert.match((await c.responder('dono', 'ordem'))[0], /ainda está chegando/);
 });
 
-test('a conferência vence em 10 minutos', async () => {
+test('a pergunta pendente vence em 10 minutos', async () => {
   let t = 0;
   const cs = falso();
   const c = criarConversa({ consultas: cs, agora: () => t });
   await c.responder('dono', 'solicitação: 10 sacos de cimento para a obra Jardins');
+  assert.equal(c.esperando('dono', '29/12'), true);
   t = 11 * 60_000;
-  assert.equal(c.esperando('dono', 'sim'), false);
-  await c.responder('dono', 'sim');
-  assert.equal(cs.salvas.length, 0);
+  assert.equal(c.esperando('dono', '29/12'), false);
 });

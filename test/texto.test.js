@@ -57,3 +57,15 @@ test('chamada: só responde quando começa com "bot"', async () => {
   assert.equal(chamada('o robô bot tem'), null);
   assert.equal(chamada('botafogo ganhou'), null);
 });
+
+test('lerData entende dia/mês, hoje, amanhã e N dias (vira o ano em dezembro)', async () => {
+  const { lerData } = await import('../src/requisicao.js');
+  const agora = new Date('2026-12-27T15:00:00Z');
+  assert.equal(lerData('29/12', agora), '2026-12-29');
+  assert.equal(lerData('até 05/01', agora), '2027-01-05');
+  assert.equal(lerData('15/08/2027', agora), '2027-08-15');
+  assert.equal(lerData('amanhã', agora), '2026-12-28');
+  assert.equal(lerData('3 dias', agora), '2026-12-30');
+  assert.equal(lerData('31/02', agora), null);
+  assert.equal(lerData('sei lá', agora), null);
+});

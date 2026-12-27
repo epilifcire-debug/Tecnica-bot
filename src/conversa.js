@@ -1,7 +1,8 @@
 import * as consultasReais from './consultas.js';
 import { escolhaNumero, interpretar } from './interprete.js';
-import { acharMaterial, comando, ehNao, ehSim, lerRequisicao, pareceSolicitacao } from './requisicao.js';
-import { planilhaSolicitacao } from './planilha.js';
+import { acharMaterial, comando, ddmm, ehNao, ehSim, lerData, lerRequisicao, pareceSolicitacao } from './requisicao.js';
+import { pdfSolicitacao } from './pdf.js';
+import { normalizar } from './texto.js';
 import * as R from './respostas.js';
 import { log } from './log.js';
 
@@ -11,7 +12,8 @@ const DEZ_MIN = 10 * 60_000;
 export const dividirPedido = (texto) => String(texto || '').split(/\s+(?:e|ou)\s+|\s*[;]\s*|\s*,(?!\d)\s*/i).map((p) => p.trim()).filter(Boolean);
 
 const ddmmaaaa = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(d);
-const nomeArquivo = (obra, d) => `Solicitacao de material - ${obra.nome.replace(/[\\/:*?"<>|]/g, '').slice(0, 60)} - ${ddmmaaaa(d).replace(/\//g, '-')}.xlsx`;
+const nomeArquivo = (numero, obra) => `S.C ${numero} - Obra ${obra.nome.replace(/[\\/:*?"<>|]/g, '').slice(0, 60)}.pdf`;
+const tres = (n) => String(n ?? '').padStart(3, '0');
 
 // Texto (digitado ou transcrito, já sem o "bot") → respostas. Uma resposta é texto ou { documento, nome, legenda }.
 // Comandos: "solicitação:" (pronto), "cotação:" e "ordem:" (próximas etapas).
@@ -23,11 +25,41 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     pendentes.set(contato, { ...dados, ate: agora() + DEZ_MIN });
   };
 
-  // Solicitação pronta para conferir: lê de volta e espera o "sim". Nada é salvo antes disso.
-  function conferir(contato, req, obra) {
-    const pronta = { ...req, obra };
-    guardar(contato, { tipo: 'confirma', req: pronta });
-    return R.textoRequisicao(pronta);
+  // Pergunta o que falta (obra, prazo de retorno, local de entrega, data necessária); com tudo, lê de volta e espera o "sim".
+  async function proximo(contato, req) {
+    if (!req.obra) {
+      const lista = (await consultas.listarObras()).slice(0, 9);
+      guardar(contato, { tipo: 'obra', itens: lista, req });
+      return R.textoReqObras(lista);
+    }
+    if (!req.prazoRetorno) { guardar(contato, { tipo: 'retorno', req }); return R.PERGUNTA_RETORNO; }
+    if (!req.localEntrega) { guardar(contato, { tipo: 'local', req }); return R.PERGUNTA_LOCAL; }
+    if (!req.dataNecessaria) { guardar(contato, { tipo: 'necessaria', req }); return R.PERGUNTA_NECESSARIA; }
+    guardar(contato, { tipo: 'confirma', req });
+    return R.textoRequisicao(req);
+  }
+
+  // Resposta à pergunta pendente. Devolve a próxima mensagem, ou null se não serviu (aí segue como mensagem nova).
+  async function responderPendente(contato, p, texto) {
+    const req = { ...p.req };
+    if (p.tipo === 'obra') {
+      const n = escolhaNumero(texto, p.itens.length);
+      req.obra = n ? p.itens[n - 1] : interpretar(`obra ${texto}`, await consultas.listarObras(), []).obra;
+      return req.obra ? proximo(contato, req) : null;
+    }
+    if (p.tipo === 'retorno' || p.tipo === 'necessaria') {
+      const d = lerData(texto, new Date(agora()));
+      if (!d) return R.DATA_NAO_ENTENDI;
+      req[p.tipo === 'retorno' ? 'prazoRetorno' : 'dataNecessaria'] = d;
+      return proximo(contato, req);
+    }
+    if (p.tipo === 'local') {
+      const t = String(texto).trim().slice(0, 120);
+      if (t.length < 2) return null;
+      req.localEntrega = /^(na )?obra$/.test(normalizar(t)) ? [req.obra.nome, [req.obra.cidade, req.obra.uf].filter(Boolean).join(' / ')].filter(Boolean).join(' · ') : t;
+      return proximo(contato, req);
+    }
+    return null;
   }
 
   async function solicitacao(contato, resto, nome) {
@@ -41,22 +73,19 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     const req = { itens, solicitante: nome || 'WhatsApp' };
     const obras = await consultas.listarObras();
     if (!obras.length) return [R.REQ_SEM_OBRAS];
-    let obra = null;
     if (pedido.obraTexto) {
       const r = interpretar(`obra ${pedido.obraTexto}`, obras, []);
-      obra = r.obra || (r.candidatas?.length === 1 ? r.candidatas[0] : null);
-    } else if (obras.length === 1) obra = obras[0];
-    if (obra) return [conferir(contato, req, obra)];
-    const lista = obras.slice(0, 9);
-    guardar(contato, { tipo: 'obra', itens: lista, req });
-    return [R.textoReqObras(lista)];
+      req.obra = r.obra || (r.candidatas?.length === 1 ? r.candidatas[0] : null);
+    } else if (obras.length === 1) req.obra = obras[0];
+    return [await proximo(contato, req)];
   }
 
   async function salvar(req) {
-    const s = await consultas.criarSolicitacao({ obraId: req.obra.id, itens: req.itens, solicitante: req.solicitante });
-    const d = new Date(agora());
-    const documento = planilhaSolicitacao({ obra: req.obra.nome, data: ddmmaaaa(d), solicitante: req.solicitante, itens: req.itens });
-    return [R.textoRequisicaoSalva(s, req.obra), { documento, nome: nomeArquivo(req.obra, d), legenda: R.LEGENDA_PLANILHA }];
+    const s = await consultas.criarSolicitacao({ obraId: req.obra.id, itens: req.itens, solicitante: req.solicitante,
+      prazoRetorno: req.prazoRetorno, localEntrega: req.localEntrega, dataNecessaria: req.dataNecessaria });
+    const documento = await pdfSolicitacao({ numero: tres(s.numero), obra: req.obra.nome, data: ddmmaaaa(new Date(agora())), solicitante: req.solicitante,
+      prazoRetorno: `Até ${ddmm(req.prazoRetorno)}`, localEntrega: req.localEntrega, dataNecessaria: `Até ${ddmm(req.dataNecessaria)}`, itens: req.itens });
+    return [R.textoRequisicaoSalva(tres(s.numero), req.obra), { documento, nome: nomeArquivo(tres(s.numero), req.obra), legenda: R.LEGENDA_PDF, mimetype: 'application/pdf' }];
   }
 
   async function responder(contato, texto, { nome } = {}) {
@@ -65,10 +94,9 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
       if (p && agora() < p.ate) {
         if (p.tipo === 'confirma' && ehSim(texto)) { pendentes.delete(contato); return await salvar(p.req); }
         if (p.tipo === 'confirma' && ehNao(texto)) { pendentes.delete(contato); return [R.REQ_CANCELADA]; }
-        if (p.tipo === 'obra') {
-          const n = escolhaNumero(texto, p.itens.length);
-          const obra = n ? p.itens[n - 1] : interpretar(`obra ${texto}`, await consultas.listarObras(), []).obra;
-          if (obra) return [conferir(contato, p.req, obra)];
+        if (p.tipo !== 'confirma' && !comando(texto)) {
+          const r = await responderPendente(contato, p, texto);
+          if (r) return [r];
         }
       }
       pendentes.delete(contato);
@@ -91,7 +119,9 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     const p = pendentes.get(contato);
     if (!p || agora() >= p.ate) return false;
     if (p.tipo === 'confirma') return ehSim(texto) || ehNao(texto);
-    return Boolean(escolhaNumero(texto, p.itens.length));
+    if (p.tipo === 'obra') return Boolean(escolhaNumero(texto, p.itens.length));
+    return true; // prazo, local e data: a próxima mensagem é a resposta
+
   };
 
   return { responder, esperando };

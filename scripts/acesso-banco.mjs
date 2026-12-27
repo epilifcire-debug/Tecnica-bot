@@ -52,7 +52,7 @@ try {
     for (const t of ['ordens_compra', 'oc_itens']) if (feitas.includes(t)) await c.query(`REVOKE INSERT ON ${TECNICA}.${t} FROM ${papel}`);
     // Única escrita: solicitação de material pelo WhatsApp (só insere, sempre "aberta" e origem whatsapp; gestor muda no app).
     if (feitas.includes('solicitacoes_material') && feitas.includes('solicitacao_itens')) {
-      await c.query(`GRANT INSERT (obra_id, solicitante, origem, created_by) ON ${TECNICA}.solicitacoes_material TO ${papel}`);
+      await c.query(`GRANT INSERT (obra_id, solicitante, origem, created_by, prazo_retorno, local_entrega, data_necessaria) ON ${TECNICA}.solicitacoes_material TO ${papel}`);
       await c.query(`DROP POLICY IF EXISTS bot_solicitacao ON ${TECNICA}.solicitacoes_material`);
       await c.query(`CREATE POLICY bot_solicitacao ON ${TECNICA}.solicitacoes_material FOR INSERT TO ${papel}
         WITH CHECK (origem = 'whatsapp' AND status = 'aberta' AND created_by IS NULL)`);

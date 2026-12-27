@@ -13,7 +13,7 @@ export function dia(agora = new Date(), somarDias = 0, fuso = config.fusoHorario
 let cacheObras = null;
 export async function listarObras() {
   if (cacheObras && Date.now() - cacheObras.em < 60_000) return cacheObras.lista;
-  const { rows } = await q(`SELECT id, nome, status FROM ${T()}.obras WHERE status <> 'cancelada'`);
+  const { rows } = await q(`SELECT id, nome, status, cidade, uf FROM ${T()}.obras WHERE status <> 'cancelada'`);
   cacheObras = { em: Date.now(), lista: rows };
   return rows;
 }
@@ -91,14 +91,15 @@ export async function materiaisDaObra(id) {
 }
 
 // Solicitação de material pelo WhatsApp (1ª etapa: solicitação → cotação → ordem). O bot só insere; gestor muda o status no app.
-export async function criarSolicitacao({ obraId, itens, solicitante }) {
+export async function criarSolicitacao({ obraId, itens, solicitante, prazoRetorno, localEntrega, dataNecessaria }) {
   const c = await db().connect();
   try {
     await c.query('BEGIN');
     // created_by vai nulo de propósito: o bot não tem login na Técnica.
     const { rows: [s] } = await c.query(
-      `INSERT INTO ${T()}.solicitacoes_material (obra_id, solicitante, origem, created_by) VALUES ($1, $2, 'whatsapp', NULL) RETURNING id`,
-      [obraId, String(solicitante || 'WhatsApp').slice(0, 80)]);
+      `INSERT INTO ${T()}.solicitacoes_material (obra_id, solicitante, origem, created_by, prazo_retorno, local_entrega, data_necessaria)
+       VALUES ($1, $2, 'whatsapp', NULL, $3, $4, $5) RETURNING id, numero`,
+      [obraId, String(solicitante || 'WhatsApp').slice(0, 80), prazoRetorno || null, localEntrega || null, dataNecessaria || null]);
     for (const [ordem, i] of itens.entries()) {
       await c.query(`INSERT INTO ${T()}.solicitacao_itens (solicitacao_id, ordem, descricao, unidade, quantidade, material_id) VALUES ($1, $2, $3, $4, $5, $6)`,
         [s.id, ordem + 1, i.descricao.slice(0, 200), i.unidade, i.quantidade, i.materialId ?? null]);

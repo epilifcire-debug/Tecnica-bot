@@ -72,3 +72,23 @@ export function acharMaterial(texto, materiais) {
   if (!notas.length || (notas[1] && notas[1].n === notas[0].n)) return null;
   return notas[0].m;
 }
+
+// "13/08", "13/08/2026", "hoje", "amanhã", "em 3 dias", "até 15/08" → 'AAAA-MM-DD' (fuso de Aracaju). Senão null.
+export function lerData(texto, agora = new Date()) {
+  const t = normalizar(texto).replace(/^(ate|para|pra|dia|no dia|em)\s+/, '');
+  const hoje = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(agora) + 'T12:00:00Z');
+  const somar = (n) => new Date(hoje.getTime() + n * 86_400_000).toISOString().slice(0, 10);
+  if (t === 'hoje') return somar(0);
+  if (t === 'amanha') return somar(1);
+  if (t === 'depois de amanha') return somar(2);
+  const d = t.match(/^(\d{1,3}) dias?$/);
+  if (d) return somar(Number(d[1]));
+  const m = String(texto).match(/(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?/);
+  if (!m) return null;
+  const dia = Number(m[1]), mes = Number(m[2]);
+  let ano = m[3] ? Number(m[3].length === 2 ? `20${m[3]}` : m[3]) : hoje.getUTCFullYear();
+  if (!m[3] && new Date(Date.UTC(ano, mes - 1, dia)) < new Date(hoje.getTime() - 86_400_000)) ano += 1; // "05/01" em dezembro = ano que vem
+  const dt = new Date(Date.UTC(ano, mes - 1, dia, 12));
+  return dt.getUTCDate() === dia && dt.getUTCMonth() === mes - 1 ? dt.toISOString().slice(0, 10) : null;
+}
+export const ddmm = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
