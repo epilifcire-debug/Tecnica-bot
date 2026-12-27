@@ -22,7 +22,7 @@ export function criarBot() {
   const conversa = criarConversa();
   const jids = new Map();
   const vistas = new Set(); // ids já tratados: o WhatsApp reentrega mensagem depois de reconectar
-  let sock = null, tentativa = 0, qrs = 0, parando = false, filaRodando = false, timerFila = null, timerFaxina = null;
+  let sock = null, credsRegistradas = false, codigoPedido = false, tentativa = 0, qrs = 0, parando = false, filaRodando = false, timerFila = null, timerFaxina = null;
 
   const gravarEstado = (e) => q('UPDATE wa_estado SET estado=$1, numero=$2, atualizado_em=now() WHERE id=1', [e, estado.numero]).catch(() => {});
   const mudar = (e, extra = {}) => { Object.assign(estado, { estado: e }, extra); gravarEstado(e); };
@@ -33,6 +33,7 @@ export function criarBot() {
     mudar('conectando', { qr: null, qrSvg: null });
     try {
       const { state, saveCreds } = await usePgAuthState();
+      credsRegistradas = Boolean(state.creds?.registered);
       const { version } = await fetchLatestBaileysVersion().catch(() => ({}));
       sock = makeWASocket({
         ...(version ? { version } : {}),
@@ -70,13 +71,25 @@ export function criarBot() {
         mudar('qr_expirado', { qr: null, qrSvg: null });
         sock = null;
         atual.end(undefined);
+        // Sem painel na web, ninguém aperta "novo QR": tenta de novo sozinho em 10 min com código novo.
+        if (config.parearNumero) setTimeout(() => { qrs = 0; codigoPedido = false; conectar(); }, 10 * 60_000);
         return;
       }
       const qrSvg = await QRCode.toString(qr, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
       mudar('aguardando_qr', { qr, qrSvg });
+      if (config.parearNumero && !credsRegistradas && !codigoPedido) {
+        codigoPedido = true;
+        try {
+          const codigo = await atual.requestPairingCode(config.parearNumero);
+          estado.codigo = codigo;
+          log.info(`CÓDIGO DE PAREAMENTO: ${codigo.slice(0, 4)}-${codigo.slice(4)} (WhatsApp do bot → Aparelhos conectados → Conectar com número de telefone)`);
+        } catch (e) { codigoPedido = false; log.warn(`Não consegui pedir o código de pareamento: ${e.message}`); }
+      } else if (!config.parearNumero && qrs === 1) {
+        log.info(`QR do WhatsApp (sem PAREAR_NUMERO):\n${await QRCode.toString(qr, { type: 'utf8', small: true })}`);
+      }
     }
     if (connection === 'open') {
-      tentativa = 0; qrs = 0;
+      tentativa = 0; qrs = 0; codigoPedido = false; estado.codigo = null; credsRegistradas = true;
       estado.numero = jidNormalizedUser(atual.user?.id || '').split('@')[0] || null;
       mudar('conectado', { qr: null, qrSvg: null, erro: null, desde: Date.now() });
       log.info(`WhatsApp conectado (${mascarar(estado.numero)})`);
@@ -85,12 +98,13 @@ export function criarBot() {
     if (connection === 'close') {
       clearTimeout(timerFila);
       sock = null;
+      codigoPedido = false; // o código de pareamento morre com a conexão
       const codigo = lastDisconnect?.error?.output?.statusCode;
       if (parando) return;
       if (codigo === DisconnectReason.loggedOut) {
         log.warn('Sessão encerrada pelo celular; apagando a sessão e gerando QR novo');
         await limparSessao();
-        estado.numero = null; qrs = 0;
+        estado.numero = null; qrs = 0; codigoPedido = false; credsRegistradas = false;
         mudar('desconectado');
         setTimeout(conectar, 1500);
         return;
@@ -217,7 +231,7 @@ export function criarBot() {
     },
     async novoQr() {
       if (estado.estado === 'conectado') return false;
-      qrs = 0; tentativa = 0;
+      qrs = 0; tentativa = 0; codigoPedido = false;
       const antigo = sock; sock = null; antigo?.end(undefined);
       await conectar();
       return true;
@@ -226,7 +240,7 @@ export function criarBot() {
       const antigo = sock; sock = null;
       try { await antigo?.logout(); } catch { /* sessão já encerrada */ }
       await limparSessao();
-      estado.numero = null; qrs = 0; tentativa = 0;
+      estado.numero = null; qrs = 0; tentativa = 0; codigoPedido = false; credsRegistradas = false;
       mudar('desconectado');
       setTimeout(conectar, 1500);
     },

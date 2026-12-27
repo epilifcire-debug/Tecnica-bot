@@ -3,4 +3,3 @@ DESCRIPTION=Bot de WhatsApp do dono da Tecnica Engenharia: obras, caixa, contas 
 MAIN=src/index.js
 MEMORY=256
 VERSION=recommended
-SUBDOMAIN=bottecnica

@@ -19,6 +19,8 @@ export const config = {
   },
   // Só estes números conversam com o bot (com DDD, separados por vírgula). Vazio = ninguém.
   donos: (env.DONO_TELEFONES || '').split(',').map((n) => n.replace(/\D/g, '')).filter(Boolean).map((n) => (n.length <= 11 ? `55${n}` : n)),
+  // Sem página web na Shard: o número do bot pareia por código (WhatsApp → Conectar com número de telefone).
+  parearNumero: (env.PAREAR_NUMERO || '').replace(/\D/g, '').replace(/^(\d{10,11})$/, '55$1'),
   groqKey: env.GROQ_API_KEY || '',
   audioMaxSegundos: num(env.AUDIO_MAX_SEGUNDOS, 180),
   audioMaxBytes: 5 * 1024 * 1024,
