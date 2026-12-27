@@ -1,7 +1,8 @@
 import * as consultasReais from './consultas.js';
 import { escolhaNumero, interpretar } from './interprete.js';
 import { acharMaterial, acharObra, comando, lerEntrega, ddmm, ehNao, ehSim, lerData, lerRequisicao, pareceSolicitacao } from './requisicao.js';
-import { pdfRequisicao, pdfSolicitacao } from './pdf.js';
+import { pdfComparativo, pdfOrdem, pdfRequisicao, pdfSolicitacao } from './pdf.js';
+import { comparar, lerCotacao, lerOrdem, ligarPrecos, mesmoFornecedor, numeroSC } from './cotacao.js';
 import { normalizar } from './texto.js';
 import * as R from './respostas.js';
 import { log } from './log.js';
@@ -98,13 +99,118 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
       { documento: sc, nome: `S.C ${n} - Cotacao para fornecedores - Obra ${limpo(req.obra)}.pdf`, legenda: R.LEGENDA_PDF, mimetype: 'application/pdf' }];
   }
 
+  // ---- Escolher a S.C (cotação e ordem): pelo número, pela obra ou da lista das abertas.
+  async function comSC(contato, texto, cont) {
+    const todas = await consultas.solicitacoesAbertas();
+    if (!todas.length) return [R.SEM_SC];
+    const n = numeroSC(texto);
+    const obras = [...new Map(todas.map((s) => [s.obra_id, { id: s.obra_id, nome: s.obra_nome }])).values()];
+    const achou = acharObra(texto, obras);
+    let lista = todas;
+    if (achou.obras.length) lista = lista.filter((s) => achou.obras.some((o) => o.id === s.obra_id));
+    if (n) lista = lista.filter((s) => s.numero === n);
+    if (lista.length === 1) return cont(lista[0], achou.resto);
+    if (!lista.length) return [R.SEM_SC];
+    const itens = lista.slice(0, 9).map((s) => ({ ...s, nome: `S.C ${tres(s.numero)} · ${s.obra_nome}` }));
+    guardar(contato, { tipo: 'sc', itens, cont: (sc) => cont(sc, achou.resto) });
+    return [R.textoQualSC(itens)];
+  }
+
+  async function cotacao(contato, resto) {
+    return comSC(contato, resto, async (sc, texto) => {
+      const c = lerCotacao(texto, dividirPedido);
+      if (!c.fornecedor) return [R.COT_COMO];
+      const itens = await consultas.itensDaSolicitacao(sc.id);
+      const { ligados, perdidos } = ligarPrecos(c.precos, itens);
+      if (!ligados.length) return [R.COT_SEM_PRECO];
+      const dados = { ...c, sc, itens, ligados, perdidos };
+      guardar(contato, { tipo: 'confirma', fazer: () => salvarCotacao(dados) });
+      return [R.textoCotacao(dados)];
+    });
+  }
+
+  async function salvarCotacao(d) {
+    await consultas.salvarCotacao({ solicitacaoId: d.sc.id, fornecedor: d.fornecedor, contato: d.contato, frete: d.frete, prazo: d.prazo, pagamento: d.pagamento,
+      precos: d.ligados.map((l) => ({ itemId: l.item.id, valor: l.valor })) });
+    const cots = await consultas.cotacoesDaSolicitacao(d.sc.id);
+    if (cots.length < 2) return [R.textoCotacaoSalvaUma(tres(d.sc.numero), d.fornecedor)];
+    const comp = comparar(d.itens, cots);
+    const n = tres(d.sc.numero);
+    const documento = await pdfComparativo({ numero: n, obra: d.sc.obra_nome, data: ddmmaaaa(new Date(agora())), comp, itens: d.itens });
+    return [R.textoComparativo(n, comp), { documento, nome: `COT ${n} - Comparativo de cotacoes - Obra ${limpo({ nome: d.sc.obra_nome })}.pdf`, legenda: R.LEGENDA_COT, mimetype: 'application/pdf' }];
+  }
+
+  async function ordem(contato, resto, nome) {
+    return comSC(contato, resto, async (sc, texto) => {
+      const cots = await consultas.cotacoesDaSolicitacao(sc.id);
+      if (!cots.length) return [R.textoSemCotacao(tres(sc.numero))];
+      const itens = await consultas.itensDaSolicitacao(sc.id);
+      const comp = comparar(itens, cots);
+      const pedido = lerOrdem(texto);
+      if (!pedido.modo && cots.length === 1) { pedido.modo = 'fornecedor'; pedido.fornecedor = cots[0].fornecedor; }
+      if (!pedido.modo) {
+        guardar(contato, { tipo: 'escolha_oc', itens: comp.por, sc, comp, itensSc: itens, nome });
+        return [R.textoQualFornecedor(comp)];
+      }
+      return montarOrdens(contato, { sc, comp, itens, pedido, nome });
+    });
+  }
+
+  function montarOrdens(contato, { sc, comp, itens, pedido, nome }) {
+    let ocs;
+    if (pedido.modo === 'item') {
+      // Cada item com quem deu o melhor preço; o que ninguém cotou vai "a cotar" na OC do menor total.
+      const grupos = new Map();
+      for (const i of itens) {
+        const m = comp.melhor.get(i.id);
+        const f = m ? comp.por.find((x) => x.fornecedor === m.fornecedor) : comp.menor;
+        if (!grupos.has(f.fornecedor)) grupos.set(f.fornecedor, { f, itens: [] });
+        grupos.get(f.fornecedor).itens.push({ ...i, valor: m?.valor ?? 0, aCotar: !m });
+      }
+      ocs = [...grupos.values()];
+    } else {
+      const f = pedido.modo === 'menor' ? comp.menor : comp.por.find((x) => mesmoFornecedor(pedido.fornecedor, x.fornecedor));
+      if (!f) return [R.textoFornecedorNaoAchado(pedido.fornecedor, comp)];
+      ocs = [{ f, itens: itens.map((i) => ({ ...i, valor: f.preco.get(i.id) ?? 0, aCotar: !f.preco.has(i.id) })) }];
+    }
+    for (const o of ocs) if (o.f.frete > 0) o.itens.push({ descricao: 'Frete', unidade: 'vb', quantidade: 1, valor: o.f.frete, aCotar: false });
+    const dados = { sc, ocs, solicitante: nome || 'WhatsApp' };
+    guardar(contato, { tipo: 'confirma', fazer: () => salvarOrdens(dados) });
+    return [R.textoOrdens(dados)];
+  }
+
+  async function salvarOrdens({ sc, ocs, solicitante }) {
+    const saida = [];
+    const data = ddmmaaaa(new Date(agora()));
+    for (const o of ocs) {
+      const itens = o.itens.map((i) => ({ descricao: i.descricao, unidade: i.unidade, quantidade: Number(i.quantidade), valor: i.valor, aCotar: i.aCotar }));
+      const oc = await consultas.criarOrdem({ sol: sc, fornecedor: o.f.fornecedor, contato: o.f.contato, prazo: o.f.prazo_entrega, pagamento: o.f.condicao_pagamento, solicitante, itens });
+      const referencia = `cotação da S.C ${tres(sc.numero)}`;
+      const documento = await pdfOrdem({ oc, obra: sc.obra_nome, data, fornecedor: o.f.fornecedor, contato: o.f.contato, solicitante, localEntrega: sc.local_entrega,
+        prazo: o.f.prazo_entrega, pagamento: o.f.condicao_pagamento, referencia, itens });
+      const num = `OC ${tres(oc.numero)}-${oc.ano}`;
+      saida.push({ oc, f: o.f, arquivo: { documento, nome: `${num} - Minuta - ${limpo({ nome: o.f.fornecedor })} - Obra ${limpo({ nome: sc.obra_nome })}.pdf`, legenda: R.LEGENDA_OC, mimetype: 'application/pdf' } });
+    }
+    return [R.textoOrdensSalvas(saida.map((x) => ({ numero: `${tres(x.oc.numero)}/${x.oc.ano}`, fornecedor: x.f.fornecedor })), sc.obra_nome), ...saida.map((x) => x.arquivo)];
+  }
+
   async function responder(contato, texto, { nome } = {}) {
     try {
       const p = pendentes.get(contato);
       if (p && agora() < p.ate) {
-        if (p.tipo === 'confirma' && ehSim(texto)) { pendentes.delete(contato); return await salvar(p.req); }
+        if (p.tipo === 'confirma' && ehSim(texto)) { pendentes.delete(contato); return p.fazer ? await p.fazer() : await salvar(p.req); }
+        if (p.tipo === 'sc' && !comando(texto)) {
+          const n = escolhaNumero(texto, p.itens.length);
+          if (n) { pendentes.delete(contato); return await p.cont(p.itens[n - 1]); }
+        }
+        if (p.tipo === 'escolha_oc' && !comando(texto)) {
+          const n = escolhaNumero(texto, p.itens.length);
+          const ped = lerOrdem(texto);
+          const pedido = n ? { modo: 'fornecedor', fornecedor: p.itens[n - 1].fornecedor } : ped.modo ? ped : null;
+          if (pedido) { pendentes.delete(contato); return montarOrdens(contato, { sc: p.sc, comp: p.comp, itens: p.itensSc, pedido, nome: p.nome }); }
+        }
         if (p.tipo === 'confirma' && ehNao(texto)) { pendentes.delete(contato); return [R.REQ_CANCELADA]; }
-        if (p.tipo !== 'confirma' && !comando(texto)) {
+        if (['obra', 'retorno', 'local', 'necessaria'].includes(p.tipo) && !comando(texto)) {
           const r = await responderPendente(contato, p, texto);
           if (r) return [r];
         }
@@ -113,7 +219,8 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
 
       const cmd = comando(texto);
       if (cmd?.nome === 'solicitacao') return await solicitacao(contato, cmd.resto, nome);
-      if (cmd?.nome === 'cotacao' || cmd?.nome === 'ordem') return [R.EM_BREVE];
+      if (cmd?.nome === 'cotacao') return await cotacao(contato, cmd.resto);
+      if (cmd?.nome === 'ordem') return await ordem(contato, cmd.resto, nome);
       if (pareceSolicitacao(texto)) return [R.REQ_COMO];
       return [R.MENU];
     } catch (e) {
@@ -129,7 +236,8 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     const p = pendentes.get(contato);
     if (!p || agora() >= p.ate) return false;
     if (p.tipo === 'confirma') return ehSim(texto) || ehNao(texto);
-    if (p.tipo === 'obra') return Boolean(escolhaNumero(texto, p.itens.length));
+    if (p.tipo === 'obra' || p.tipo === 'sc') return Boolean(escolhaNumero(texto, p.itens.length));
+    if (p.tipo === 'escolha_oc') return Boolean(escolhaNumero(texto, p.itens.length) || lerOrdem(texto).modo);
     return true; // prazo, local e data: a próxima mensagem é a resposta
 
   };

@@ -11,7 +11,7 @@ const MATS = [
 ];
 const falso = (extra = {}) => {
   const salvas = [];
-  return { salvas, listarObras: async () => OBRAS, listarMateriais: async () => MATS, criarSolicitacao: async (r) => { salvas.push(r); return { id: 'x', numero: 1 }; }, ...extra };
+  return { salvas, listarObras: async () => OBRAS, listarMateriais: async () => MATS, criarSolicitacao: async (r) => { salvas.push(r); return { id: 'x', numero: 1 }; }, solicitacoesAbertas: async () => [], ...extra };
 };
 const EXEMPLO = 'solicitação: Estou precisando de 50 sacos de cimento CP5, 3 metros cúbicos de areia, 3 metros cúbicos de brita, 2 tubos de 100mm de esgoto e 10 tubos de 25mm para água fria.';
 
@@ -66,12 +66,11 @@ test('obra no fim da frase pula a pergunta da obra; "não" na conferência cance
   assert.equal(cs.salvas.length, 0);
 });
 
-test('sem comando: lista os comandos; pedido sem comando ensina o "solicitação"; cotação/ordem em breve', async () => {
+test('sem comando: lista os comandos; pedido sem comando ensina o "solicitação"', async () => {
   const c = criarConversa({ consultas: falso() });
   assert.match((await c.responder('dono', 'tem cimento?'))[0], /bot, solicitação:/);
   assert.match((await c.responder('dono', 'preciso de 10 sacos de cimento'))[0], /começa com o comando \*solicitação\*/);
-  assert.match((await c.responder('dono', 'cotação: algo'))[0], /ainda está chegando/);
-  assert.match((await c.responder('dono', 'ordem'))[0], /ainda está chegando/);
+  assert.match((await c.responder('dono', 'cotação: algo'))[0], /Não achei solicitação aberta/);
 });
 
 test('a pergunta pendente vence em 10 minutos', async () => {
@@ -108,4 +107,35 @@ test('"entregar em" na frase vale no lugar do endereço da obra', async () => {
   await c.responder('x', 'solicitação: 10 sacos de cimento para a obra Jardins, entregar em Barra dos Coqueiros');
   await c.responder('x', 'amanhã');
   assert.match((await c.responder('x', '7 dias'))[0], /Local de entrega: Barra dos Coqueiros\n/);
+});
+
+test('cotação de 2 fornecedores → comparativo em PDF → ordem pelo menor preço (minuta)', async () => {
+  const SC = { id: 's1', numero: 1, obra_id: 2, obra_nome: 'TESTE Galpão Coroa do Meio', local_entrega: 'Rua X · Aracaju / SE' };
+  const ITENS = [{ id: 'i1', descricao: 'Cimento CP V ARI 40kg', unidade: 'saco', quantidade: 50 }, { id: 'i2', descricao: 'Areia', unidade: 'm³', quantidade: 3 }, { id: 'i3', descricao: 'Tubo PVC Esgoto 100mm 6m', unidade: 'barra', quantidade: 2 }];
+  const cots = [], ocs = [];
+  const c = criarConversa({ consultas: falso({
+    solicitacoesAbertas: async () => [SC], itensDaSolicitacao: async () => ITENS,
+    salvarCotacao: async (x) => { cots.push({ id: `c${cots.length}`, fornecedor: x.fornecedor, frete: x.frete, prazo_entrega: x.prazo, condicao_pagamento: x.pagamento, contato: x.contato, created_at: cots.length, precos: x.precos.map((p) => ({ item_id: p.itemId, valor_unitario: p.valor })) }); return {}; },
+    cotacoesDaSolicitacao: async () => cots,
+    criarOrdem: async (x) => { ocs.push(x); return { id: 'o1', numero: 1, ano: 2026 }; },
+  }) });
+  const [r1] = await c.responder('g', 'cotação: S.C 001, fornecedor Casa do Construtor: cimento 38,90; areia 120; tubo 100mm 79,90; frete 50; prazo 3 dias; pagamento 28 dias');
+  assert.match(r1, /Casa do Construtor/);
+  assert.match(r1, /Cimento CP V ARI 40kg: R\$\s?38,90\/saco × 50 = R\$\s?1\.945,00/);
+  assert.match((await c.responder('g', 'sim'))[0], /Manda a do próximo fornecedor/);
+  await c.responder('g', 'cotação: S.C 1 fornecedor Depósito Coroa: cimento 37 reais e 50 centavos, areia 125, frete grátis');
+  const r2 = await c.responder('g', 'sim');
+  assert.match(r2[0], /Comparativo da \*S\.C 001\* com 2 fornecedores/);
+  assert.match(r2[0], /Menor total entre quem cotou tudo: \*Casa do Construtor\*/); // o Depósito é mais barato, mas não cotou o tubo
+  assert.equal(r2[1].documento.subarray(0, 4).toString(), '%PDF');
+  assert.match(r2[1].nome, /^COT 001 - Comparativo/);
+  const [q] = await c.responder('g', 'ordem: S.C 001');
+  assert.match(q, /Pra qual fornecedor/);
+  const [conf] = await c.responder('g', 'menor preço');
+  assert.match(conf, /minuta/);
+  const r3 = await c.responder('g', 'sim');
+  assert.match(r3[0], /OC 001\/2026\* · Casa do Construtor/);
+  assert.equal(ocs[0].itens.at(-1).descricao, 'Frete');
+  assert.equal(r3[1].documento.subarray(0, 4).toString(), '%PDF');
+  assert.equal(ocs.length, 1);
 });

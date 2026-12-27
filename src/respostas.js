@@ -6,7 +6,7 @@ const STATUS = { orcamento: 'em orçamento', planejamento: 'em planejamento', em
 export const numerada = (lista) => lista.map((o, i) => `${i + 1}. ${o.nome}`).join('\n');
 const corta = (t, n = 220) => { const s = String(t || '').trim().replace(/\s+/g, ' '); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
-export const MENU = 'Oi! Eu entendo estes comandos, sempre começando com *bot*:\n\n🛒 *bot, solicitação:* + o material e a obra\n   ex.: *bot, solicitação: 50 sacos de cimento CP5 e 3 m³ de areia para a obra Jardins*\n📊 *bot, cotação:* · em breve\n🧾 *bot, ordem:* · em breve\n\nPode digitar ou mandar áudio 🎙️';
+export const MENU = 'Oi! Eu entendo estes comandos, sempre começando com *bot*:\n\n🛒 *bot, solicitação:* + o material e a obra\n   ex.: *bot, solicitação: 50 sacos de cimento CP5 e 3 m³ de areia para a obra Jardins*\n📊 *bot, cotação:* + a S.C, o fornecedor e os preços\n   ex.: *bot, cotação: S.C 001, fornecedor Casa do Construtor: cimento 38,90; areia 120; frete 50*\n🧾 *bot, ordem:* + a S.C e o fornecedor (ou *menor preço* / *por item*)\n   ex.: *bot, ordem: S.C 001 menor preço*\n\nPode digitar ou mandar áudio 🎙️';
 
 export function textoResumo(r) {
   const linhas = [
@@ -117,8 +117,46 @@ export const DATA_NAO_ENTENDI = 'Não entendi a data 🤔 Manda no formato *dia/
 export const textoRequisicaoSalva = (numero, obra) => `✅ Solicitação *${numero}* salva na obra *${obra.nome}* (aba *Compras*).\nSeguem os dois PDFs 👇\n• *R.M ${numero}*: requisição interna da obra, para assinar e arquivar\n• *S.C ${numero}*: solicitação de cotação, para mandar aos fornecedores`;
 export const LEGENDA_PDF = 'S.C · Solicitação de cotação para os fornecedores';
 export const LEGENDA_RM = 'R.M · Requisição de material interna da obra';
-export const EM_BREVE = 'Esse comando ainda está chegando 🚧\nPor enquanto eu faço a *bot, solicitação:*.';
 export const REQ_COMO = 'Pra pedir material, começa com o comando *solicitação*:\n*bot, solicitação: 50 sacos de cimento CP5 e 3 m³ de areia para a obra Jardins*';
 export const REQ_SEM_OBRAS = 'Ainda não tem nenhuma obra cadastrada na Técnica 🏗️\nCadastre a obra no sistema e aí eu faço a solicitação.';
 export const REQ_CANCELADA = 'Beleza, cancelei. Nada foi salvo 👍';
 export const textoReqObras = (obras) => `Pra qual obra é essa solicitação?\n\n${numerada(obras)}\n\nResponde com o número 🙂`;
+
+const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const n3 = (n) => String(n ?? '').padStart(3, '0');
+export const SEM_SC = 'Não achei solicitação aberta pra isso 🤔\nConfere o número da *S.C* ou faz antes a *bot, solicitação:*.';
+export const textoQualSC = (lista) => `De qual solicitação?\n\n${numerada(lista)}\n\nResponde com o número 🙂`;
+export const COT_COMO = 'Pra registrar a cotação, manda assim:\n*bot, cotação: S.C 001, fornecedor Casa do Construtor: cimento 38,90; areia 120; frete 50; prazo 3 dias; pagamento 28 dias*';
+export const COT_SEM_PRECO = 'Não consegui ligar os preços aos itens da solicitação 🤔\nManda o nome do item e o preço, separados por *;* ex.: *cimento 38,90; areia 120*';
+export function textoCotacao({ sc, fornecedor, ligados, perdidos, itens, frete, prazo, pagamento, contato }) {
+  const faltando = itens.filter((i) => !ligados.some((l) => l.item.id === i.id));
+  return [`📊 *Cotação* · S.C ${n3(sc.numero)} · ${sc.obra_nome}`, `Fornecedor: *${fornecedor}*`, '',
+    ...ligados.map((l) => `• ${corta(l.item.descricao, 40)}: ${brl(l.valor)}/${l.item.unidade} × ${qtd(l.item.quantidade)} = ${brl(l.valor * Number(l.item.quantidade))}`),
+    ...(frete != null ? [`• Frete: ${brl(frete)}`] : []), '',
+    ...(prazo ? [`Prazo: ${prazo}`] : []), ...(pagamento ? [`Pagamento: ${pagamento}`] : []), ...(contato ? [`Contato: ${contato}`] : []),
+    ...(faltando.length ? [`Não cotou: ${faltando.map((i) => corta(i.descricao, 30)).join(', ')}`] : []),
+    ...(perdidos.length ? [`⚠️ Não entendi: ${perdidos.join(', ')}`] : []), '',
+    'Confirma? Responde *sim* pra salvar ou *não* pra cancelar.'].join('\n');
+}
+export const textoCotacaoSalvaUma = (n, f) => `✅ Cotação de *${f}* salva na S.C ${n}.\nManda a do próximo fornecedor que eu monto o comparativo 📊`;
+export function textoComparativo(n, comp) {
+  return [`✅ Cotação salva. Comparativo da *S.C ${n}* com ${comp.por.length} fornecedores:`, '',
+    ...comp.por.map((f) => `• ${f.fornecedor}: *${brl(f.total)}*${f.faltando.length ? ` (não cotou ${f.faltando.length} ${f.faltando.length === 1 ? 'item' : 'itens'})` : ''}`), '',
+    comp.menor ? `🏆 Menor total${!comp.menor.faltando.length && comp.por.some((f) => f.faltando.length) ? ' entre quem cotou tudo' : ''}: *${comp.menor.fornecedor}*` : '', '',
+    `Pra gerar a ordem: *bot, ordem: S.C ${n} menor preço* (ou o nome do fornecedor, ou *por item*).`].filter((l, i, a) => l || a[i - 1]).join('\n');
+}
+export const LEGENDA_COT = 'COT · Comparativo de cotações (★ = melhor preço do item)';
+export const textoSemCotacao = (n) => `A S.C ${n} ainda não tem cotação 📊\nRegistra antes com *bot, cotação: S.C ${n}, fornecedor ...*`;
+export const textoQualFornecedor = (comp) => `Pra qual fornecedor é a ordem?\n\n${comp.por.map((f, i) => `${i + 1}. ${f.fornecedor} · ${brl(f.total)}${f.faltando.length ? ' (incompleta)' : ''}`).join('\n')}\n\nResponde com o número, ou *menor preço*, ou *por item* (cada item com quem cobrou menos).`;
+export const textoFornecedorNaoAchado = (f, comp) => `Não achei a cotação de *${f}* 🤔\nCotações dessa S.C: ${comp.por.map((x) => x.fornecedor).join(', ')}.`;
+export function textoOrdens({ sc, ocs }) {
+  const l = [`🧾 *Ordem de compra* · S.C ${n3(sc.numero)} · ${sc.obra_nome}`, `(vai como *minuta*; quem emite é o admin no sistema)`];
+  for (const o of ocs) {
+    const total = o.itens.filter((i) => !i.aCotar).reduce((s, i) => s + i.valor * Number(i.quantidade), 0);
+    l.push('', `*${o.f.fornecedor}*`, ...o.itens.map((i) => `• ${qtd(i.quantidade)} ${i.unidade} · ${corta(i.descricao, 36)}: ${i.aCotar ? 'A COTAR' : brl(i.valor * Number(i.quantidade))}`), `Total: *${brl(total)}*`);
+  }
+  l.push('', `Confirma? Responde *sim* pra criar ${ocs.length > 1 ? `as ${ocs.length} ordens` : 'a ordem'} ou *não* pra cancelar.`);
+  return l.join('\n');
+}
+export const textoOrdensSalvas = (lista, obra) => `✅ ${lista.length > 1 ? 'Ordens criadas' : 'Ordem criada'} na obra *${obra}*, como minuta:\n${lista.map((x) => `• *OC ${x.numero}* · ${x.fornecedor}`).join('\n')}\nUm admin aprova e emite na aba *Compras*. Segue o PDF 👇`;
+export const LEGENDA_OC = 'OC · Ordem de compra (minuta)';

@@ -18,7 +18,7 @@ if (!/^([a-z0-9]+\.)?[a-z_][a-z0-9_]*$/.test(usuario) || ![SCHEMA, TECNICA].ever
 if (senha.length < 16) { console.error('A senha do DATABASE_URL do bot precisa de 16+ caracteres'); process.exit(1); }
 
 // Só leitura, e só o que o bot responde (dashboard_resumo lê clientes, vistorias e laudos).
-const TABELAS = ['obras', 'obra_etapas', 'rdos', 'tarefas', 'lancamentos', 'clientes', 'orcamentos', 'vistorias', 'laudos', 'materiais', 'material_movimentos', 'ordens_compra', 'oc_itens', 'solicitacoes_material', 'solicitacao_itens'];
+const TABELAS = ['obras', 'obra_etapas', 'rdos', 'tarefas', 'lancamentos', 'clientes', 'orcamentos', 'vistorias', 'laudos', 'materiais', 'material_movimentos', 'ordens_compra', 'oc_itens', 'solicitacoes_material', 'solicitacao_itens', 'cotacoes', 'cotacao_precos'];
 
 const c = new pg.Client({ connectionString: admin, ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
 await c.connect();
@@ -46,11 +46,11 @@ try {
       await c.query(`CREATE POLICY bot_leitura ON ${TECNICA}.${t} FOR SELECT TO ${papel} USING (true)`);
       feitas.push(t);
     }
-    // A OC em rascunho pelo bot foi trocada pela solicitação de material: tira o que tinha sido liberado nas OCs.
+    // Limpeza de versões antigas (a OC do bot agora sai só a partir de uma cotação, logo abaixo).
     await c.query(`DROP POLICY IF EXISTS bot_requisicao ON ${TECNICA}.ordens_compra`).catch(() => {});
     await c.query(`DROP POLICY IF EXISTS bot_requisicao ON ${TECNICA}.oc_itens`).catch(() => {});
-    for (const t of ['ordens_compra', 'oc_itens']) if (feitas.includes(t)) await c.query(`REVOKE INSERT ON ${TECNICA}.${t} FROM ${papel}`);
-    // Única escrita: solicitação de material pelo WhatsApp (só insere, sempre "aberta" e origem whatsapp; gestor muda no app).
+    // Escritas do bot (só estas): solicitação de material, cotação e OC em preparação (minuta), todas pelo WhatsApp.
+    // 1) Solicitação de material (só insere, sempre "aberta" e origem whatsapp; gestor muda no app).
     if (feitas.includes('solicitacoes_material') && feitas.includes('solicitacao_itens')) {
       await c.query(`GRANT INSERT (obra_id, solicitante, origem, created_by, prazo_retorno, local_entrega, data_necessaria, observacoes) ON ${TECNICA}.solicitacoes_material TO ${papel}`);
       await c.query(`DROP POLICY IF EXISTS bot_solicitacao ON ${TECNICA}.solicitacoes_material`);
@@ -62,12 +62,40 @@ try {
         WITH CHECK (EXISTS (SELECT 1 FROM ${TECNICA}.solicitacoes_material s WHERE s.id = solicitacao_id AND s.origem = 'whatsapp' AND s.status = 'aberta'))`);
       feitas.push('solicitação de material');
     }
+    // 2) Cotação: grava preços de fornecedor e passa a S.C de "aberta" para "em cotação" (só isso no status).
+    if (feitas.includes('cotacoes') && feitas.includes('cotacao_precos')) {
+      await c.query(`GRANT UPDATE (status) ON ${TECNICA}.solicitacoes_material TO ${papel}`);
+      await c.query(`DROP POLICY IF EXISTS bot_cotacao ON ${TECNICA}.solicitacoes_material`);
+      await c.query(`CREATE POLICY bot_cotacao ON ${TECNICA}.solicitacoes_material FOR UPDATE TO ${papel}
+        USING (status IN ('aberta', 'em_cotacao')) WITH CHECK (status = 'em_cotacao')`);
+      await c.query(`GRANT INSERT (solicitacao_id, fornecedor, contato, frete, prazo_entrega, condicao_pagamento, origem, created_by) ON ${TECNICA}.cotacoes TO ${papel}`);
+      await c.query(`DROP POLICY IF EXISTS bot_cotacao ON ${TECNICA}.cotacoes`);
+      await c.query(`CREATE POLICY bot_cotacao ON ${TECNICA}.cotacoes FOR INSERT TO ${papel} WITH CHECK (origem = 'whatsapp' AND created_by IS NULL)`);
+      await c.query(`GRANT INSERT (cotacao_id, solicitacao_item_id, valor_unitario) ON ${TECNICA}.cotacao_precos TO ${papel}`);
+      await c.query(`DROP POLICY IF EXISTS bot_cotacao ON ${TECNICA}.cotacao_precos`);
+      await c.query(`CREATE POLICY bot_cotacao ON ${TECNICA}.cotacao_precos FOR INSERT TO ${papel}
+        WITH CHECK (EXISTS (SELECT 1 FROM ${TECNICA}.cotacoes x WHERE x.id = cotacao_id AND x.origem = 'whatsapp'))`);
+      feitas.push('cotação');
+    }
+    // 3) Ordem de compra: só em preparação (minuta), ligada a uma solicitação; não emite, não edita, não apaga.
+    if (feitas.includes('ordens_compra') && feitas.includes('oc_itens') && (await c.query(`SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'ordens_compra' AND column_name = 'solicitacao_id'`, [TECNICA])).rowCount) {
+      await c.query(`GRANT INSERT (obra_id, situacao, fornecedor_nome, objeto, solicitante, local_utilizacao, prazo_entrega_obs, forma_pagamento,
+        referencia, fornecedor_contato, observacoes, solicitacao_id, created_by) ON ${TECNICA}.ordens_compra TO ${papel}`);
+      await c.query(`DROP POLICY IF EXISTS bot_ordem ON ${TECNICA}.ordens_compra`);
+      await c.query(`CREATE POLICY bot_ordem ON ${TECNICA}.ordens_compra FOR INSERT TO ${papel}
+        WITH CHECK (situacao = 'rascunho' AND created_by IS NULL AND solicitacao_id IS NOT NULL)`);
+      await c.query(`GRANT INSERT (oc_id, ordem, descricao, unidade, quantidade, valor_unitario, a_cotar) ON ${TECNICA}.oc_itens TO ${papel}`);
+      await c.query(`DROP POLICY IF EXISTS bot_ordem ON ${TECNICA}.oc_itens`);
+      await c.query(`CREATE POLICY bot_ordem ON ${TECNICA}.oc_itens FOR INSERT TO ${papel}
+        WITH CHECK (EXISTS (SELECT 1 FROM ${TECNICA}.ordens_compra o WHERE o.id = oc_id AND o.situacao = 'rascunho' AND o.solicitacao_id IS NOT NULL))`);
+      feitas.push('ordem de compra (minuta)');
+    }
     const fn = await c.query(`SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.proname = 'dashboard_resumo' AND p.pronamespace = $1::regnamespace`, [TECNICA]);
     for (const { f } of fn.rows) await c.query(`GRANT EXECUTE ON FUNCTION ${f} TO ${papel}`);
   }
   await c.query('COMMIT');
   console.log(`Usuário ${usuario}: ${existe ? 'senha conferida' : 'criado'} · schema ${SCHEMA} dele · ` +
-    (temTecnica ? `leitura em ${feitas.length} tabelas da ${TECNICA}` : `schema ${TECNICA} ainda não existe (rode de novo depois da migração)`));
+    (temTecnica ? `leitura/escrita: ${feitas.join(', ')}` : `schema ${TECNICA} ainda não existe (rode de novo depois da migração)`));
 } catch (e) {
   await c.query('ROLLBACK').catch(() => {});
   console.error(`Falhou: ${e.message}`);

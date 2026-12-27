@@ -24,7 +24,7 @@ async function carregar() {
   return arquivos;
 }
 
-async function documento({ titulo, etiqueta, rodape, campos, colunas, linhas, depois }) {
+async function documento({ titulo, etiqueta, rodape, subtitulo, campos, colunas, linhas, total, depois }) {
   const { default: PDFDocument } = await import('pdfkit');
   const img = await carregar();
   const doc = new PDFDocument({ size: 'A4', margin: 0, bufferPages: true, info: { Title: titulo, Author: 'TÉCNICA Engenharia' } });
@@ -47,6 +47,10 @@ async function documento({ titulo, etiqueta, rodape, campos, colunas, linhas, de
 
   // Quadro de dados: pares rótulo/valor, dois por linha.
   let y = 88;
+  if (subtitulo) {
+    doc.font('SansB').fontSize(11).fillColor('#AA1E23').text(subtitulo, M, y - 2, { width: CW, align: 'center' });
+    y = doc.y + 8;
+  }
   const linhaH = 27, c1 = 75, c2 = 165, c3 = 83, c4 = CW - c1 - c2 - c3;
   for (const [r1, v1, r2, v2] of campos) {
     const cols = [[M, c1, r1, true], [M + c1, c2, v1, false], [M + c1 + c2, c3, r2, true], [M + c1 + c2 + c3, c4, v2, false]];
@@ -87,6 +91,14 @@ async function documento({ titulo, etiqueta, rodape, campos, colunas, linhas, de
     });
     y += h;
   });
+  if (total) {
+    const tw = cols.at(-1)[1];
+    doc.rect(M, y, CW - tw, 22).fill(ESCURO);
+    doc.font('SansB').fontSize(8).fillColor('#FFFFFF').text(total[0], M + 8, y + 7.5, { width: CW - tw - 16, lineBreak: false });
+    doc.rect(M + CW - tw, y, tw, 22).fill(AMARELO);
+    doc.fillColor(PRETO).text(total[1], M + CW - tw, y + 7.5, { width: tw, align: 'center', lineBreak: false });
+    y += 22;
+  }
 
   y = depois(doc, { y: y + 12, M, CW, H });
 
@@ -154,6 +166,79 @@ export function pdfRequisicao({ numero, obra, data, solicitante, localEntrega, d
         doc.font('Sans').fontSize(6.8).fillColor(SUAVE).text('Data: ____/____/______', x, y + 31, { width: w, align: 'center' });
       });
       return y + 45;
+    },
+  });
+}
+
+const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const OC_CONDICOES = [
+  'Fornecer exatamente marcas, linhas, bitolas, dimensões, apresentações e quantidades descritas nesta ordem.',
+  'Substituições somente mediante aprovação prévia e expressa da TÉCNICA Engenharia.',
+  'Entregar materiais íntegros, acompanhados de nota fiscal e certificados quando aplicável.',
+  'Informar previamente indisponibilidade, fornecimento parcial ou alteração do prazo confirmado.',
+  'O recebimento físico não representa aceite técnico definitivo; divergências poderão motivar recusa ou substituição.',
+];
+
+function assinaturas(doc, { y, M, CW, H }, pares) {
+  if (y > H - 150) { doc.addPage(); y = M; }
+  y += 50;
+  const w = (CW - 40) / 2;
+  pares.forEach(([rot, nome], i) => {
+    const x = M + i * (w + 40);
+    doc.moveTo(x, y).lineTo(x + w, y).lineWidth(0.7).stroke(SUAVE);
+    doc.font('SansB').fontSize(7).fillColor(SUAVE).text(rot.toUpperCase(), x, y + 6, { width: w, align: 'center' });
+    if (nome) doc.font('Sans').fontSize(8).fillColor(TEXTO).text(nome, x, y + 17, { width: w, align: 'center' });
+  });
+  return y + 40;
+}
+
+// Comparativo de cotações (COT): preço de cada fornecedor por item, melhor preço marcado com ★, totais e frete.
+export function pdfComparativo({ numero, obra, data, comp, itens }) {
+  const forn = comp.por.slice(0, 4);
+  const larg = Math.floor(260 / forn.length);
+  const nome = (f) => f.fornecedor.toUpperCase().slice(0, forn.length > 2 ? 14 : 22);
+  return documento({
+    titulo: `COT ${numero} - Obra ${obra}`, etiqueta: `COT ${numero} - OBRA ${obra.toUpperCase()}`, rodape: 'Comparativo de cotações — TÉCNICA Engenharia',
+    campos: [['OBRA / CENTRO DE CUSTO', obra, 'DATA DO COMPARATIVO', data], ['SOLICITAÇÃO', `S.C ${numero}`, 'FORNECEDORES', String(comp.por.length)],
+      ['MENOR TOTAL', comp.menor ? `${comp.menor.fornecedor} · ${brl(comp.menor.total)}` : '—', 'ITENS SEM PREÇO', comp.semPreco.length ? String(comp.semPreco.length) : 'Nenhum']],
+    colunas: [['ITEM', 28, 'center'], ['DESCRIÇÃO', null, 'left'], ['UNID.', 34, 'center'], ['QTD.', 36, 'right'], ...forn.map((f) => [nome(f), larg, 'right'])],
+    linhas: itens.map((it, i) => [String(i + 1), it.descricao, it.unidade, qtd(it.quantidade), ...forn.map((f) => {
+      if (!f.preco.has(it.id)) return 'não cotou';
+      const v = f.preco.get(it.id), best = comp.melhor.get(it.id);
+      return `${best && best.valor === v ? '★ ' : ''}${brl(v)}`;
+    })]),
+    depois: (doc, p) => bloco(doc, p, 'RESUMO POR FORNECEDOR (preço unitário × quantidade + frete)', [
+      ...comp.por.map((f) => `${f.fornecedor}: itens ${brl(f.subtotal)} + frete ${brl(f.frete)} = ${brl(f.total)}`
+        + `${f.prazo_entrega ? ` · prazo ${f.prazo_entrega}` : ''}${f.condicao_pagamento ? ` · pagamento ${f.condicao_pagamento}` : ''}`
+        + `${f.faltando.length ? ` · não cotou: ${f.faltando.map((x) => x.descricao).join(', ')}` : ''}`),
+      comp.menor ? `Menor total${comp.por.some((f) => f.faltando.length) && !comp.menor.faltando.length ? ' entre quem cotou tudo' : ''}: ${comp.menor.fornecedor} (${brl(comp.menor.total)}).` : '',
+      '★ = melhor preço do item.',
+    ].filter(Boolean)),
+  });
+}
+
+// Ordem de compra no modelo "OC 001/2026 - OBRA" do app (sempre MINUTA quando sai do bot).
+export function pdfOrdem({ oc, obra, data, fornecedor, contato, solicitante, localEntrega, prazo, pagamento, referencia, itens }) {
+  const num = `OC ${String(oc.numero).padStart(3, '0')}/${oc.ano}`;
+  const cotar = itens.map((i, n) => (i.aCotar ? String(n + 1).padStart(2, '0') : null)).filter(Boolean);
+  const total = itens.filter((i) => !i.aCotar).reduce((s, i) => s + i.valor * Number(i.quantidade), 0);
+  return documento({
+    titulo: `${num} - Obra ${obra}`, etiqueta: `${num} - OBRA ${obra.toUpperCase()}`, rodape: `Ordem de compra — TÉCNICA Engenharia · ${num}`,
+    subtitulo: `ORDEM DE COMPRA - OBRA ${obra.toUpperCase()}`,
+    campos: [['OBRA / CENTRO DE CUSTO', obra.toUpperCase(), 'DATA DE EMISSÃO', data], ['FORNECEDOR', fornecedor.toUpperCase(), 'SOLICITANTE', solicitante.toUpperCase()],
+      ['CNPJ / CPF', 'A INFORMAR', 'PRAZO DE ENTREGA', (prazo || 'A CONFIRMAR').toUpperCase()],
+      ['LOCAL DE ENTREGA', (localEntrega || 'A CONFIRMAR').toUpperCase(), 'FORMA DE PAGAMENTO', (pagamento || 'A CONFIRMAR').toUpperCase()],
+      ['DADOS DE PAGAMENTO', 'A CONFIRMAR', 'STATUS', cotar.length ? `MINUTA - ${cotar.length === 1 ? 'ITEM' : 'ITENS'} ${cotar.join(', ')} A COTAR` : 'MINUTA'],
+      ['REFERÊNCIA', referencia.toUpperCase(), 'CONTATO FORNECEDOR', (contato || '—').toUpperCase()]],
+    colunas: [['ITEM', 28, 'center'], ['CÓDIGO', 50, 'center'], ['DESCRIÇÃO TÉCNICA', null, 'left'], ['UNID.', 36, 'center'], ['QTD.', 38, 'right'], ['PREÇO UNIT.', 70, 'right'], ['TOTAL', 76, 'right']],
+    linhas: itens.map((i, n) => [String(n + 1).padStart(2, '0'), i.aCotar ? 'A COTAR' : '—', i.descricao, i.unidade, qtd(i.quantidade),
+      i.aCotar ? 'A COTAR' : brl(i.valor), i.aCotar ? 'A COTAR' : brl(i.valor * Number(i.quantidade))]),
+    total: [cotar.length ? `VALOR PARCIAL DA ORDEM (SEM ${cotar.length === 1 ? 'O ITEM' : 'OS ITENS'} ${cotar.join(', ')})` : 'VALOR TOTAL DA ORDEM', brl(total)],
+    depois: (doc, p) => {
+      const conds = [...OC_CONDICOES, `Os preços desta ordem têm como referência a ${referencia} e devem ser confirmados pelo fornecedor antes do faturamento.`];
+      if (cotar.length) conds.push(`${cotar.length === 1 ? `O item ${cotar[0]} permanece pendente` : `Os itens ${cotar.join(', ')} permanecem pendentes`} de cotação.`);
+      const y = bloco(doc, p, 'CONDIÇÕES DE FORNECIMENTO E ACEITE', conds.map((c) => `• ${c}`));
+      return assinaturas(doc, { ...p, y }, [['Elaborado por: Engenharia / Suprimentos', ''], ['Aprovado por: Diretor Técnico', '']]);
     },
   });
 }

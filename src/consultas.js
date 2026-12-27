@@ -108,3 +108,62 @@ export async function criarSolicitacao({ obraId, itens, solicitante, prazoRetorn
     return s;
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
 }
+
+// ---- Cotação e ordem de compra (2ª e 3ª etapas). O bot só lê o que precisa, grava cotação e cria OC em preparação (minuta).
+export async function solicitacoesAbertas() {
+  const { rows } = await q(`SELECT s.id, s.numero, s.obra_id, s.solicitante, s.local_entrega, s.status, s.created_at,
+      o.nome AS obra_nome, o.endereco, o.cidade, o.uf
+    FROM ${T()}.solicitacoes_material s JOIN ${T()}.obras o ON o.id = s.obra_id
+    WHERE s.status IN ('aberta', 'em_cotacao') ORDER BY s.created_at DESC LIMIT 50`);
+  return rows;
+}
+
+export async function itensDaSolicitacao(id) {
+  const { rows } = await q(`SELECT id, ordem, descricao, unidade, quantidade FROM ${T()}.solicitacao_itens WHERE solicitacao_id = $1 ORDER BY ordem`, [id]);
+  return rows;
+}
+
+// Última cotação de cada fornecedor (mandar de novo o mesmo fornecedor substitui a anterior).
+export async function cotacoesDaSolicitacao(id) {
+  const { rows } = await q(`SELECT DISTINCT ON (lower(trim(fornecedor))) id, fornecedor, contato, frete, prazo_entrega, condicao_pagamento, created_at
+    FROM ${T()}.cotacoes WHERE solicitacao_id = $1 ORDER BY lower(trim(fornecedor)), created_at DESC`, [id]);
+  if (!rows.length) return [];
+  const { rows: precos } = await q(`SELECT cotacao_id, solicitacao_item_id AS item_id, valor_unitario FROM ${T()}.cotacao_precos WHERE cotacao_id = ANY($1::uuid[])`, [rows.map((r) => r.id)]);
+  return rows.map((r) => ({ ...r, precos: precos.filter((p) => p.cotacao_id === r.id) })).sort((a, b) => a.created_at - b.created_at);
+}
+
+export async function salvarCotacao({ solicitacaoId, fornecedor, contato, frete, prazo, pagamento, precos }) {
+  const c = await db().connect();
+  try {
+    await c.query('BEGIN');
+    const { rows: [cot] } = await c.query(
+      `INSERT INTO ${T()}.cotacoes (solicitacao_id, fornecedor, contato, frete, prazo_entrega, condicao_pagamento, origem, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, 'whatsapp', NULL) RETURNING id`,
+      [solicitacaoId, fornecedor.slice(0, 80), contato || null, frete ?? null, prazo || null, pagamento || null]);
+    for (const p of precos) await c.query(`INSERT INTO ${T()}.cotacao_precos (cotacao_id, solicitacao_item_id, valor_unitario) VALUES ($1, $2, $3)`, [cot.id, p.itemId, p.valor]);
+    await c.query(`UPDATE ${T()}.solicitacoes_material SET status = 'em_cotacao' WHERE id = $1 AND status = 'aberta'`, [solicitacaoId]);
+    await c.query('COMMIT');
+    return cot;
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+}
+
+// OC sempre em preparação ("MINUTA" no PDF): emitir/aprovar é com o admin no app.
+export async function criarOrdem({ sol, fornecedor, contato, prazo, pagamento, solicitante, itens }) {
+  const c = await db().connect();
+  try {
+    await c.query('BEGIN');
+    const objeto = itens.map((i) => i.descricao).join('; ').slice(0, 300);
+    const { rows: [oc] } = await c.query(
+      `INSERT INTO ${T()}.ordens_compra (obra_id, situacao, fornecedor_nome, objeto, solicitante, local_utilizacao, prazo_entrega_obs, forma_pagamento,
+         referencia, fornecedor_contato, observacoes, solicitacao_id, created_by)
+       VALUES ($1, 'rascunho', $2, $3, $4, $5, $6, $7, $8, $9, 'Minuta criada pelo WhatsApp (bot)', $10, NULL) RETURNING id, numero, ano, data_emissao`,
+      [sol.obra_id, fornecedor.slice(0, 80), objeto, String(solicitante || 'WhatsApp').slice(0, 80), sol.local_entrega || null, prazo || null, pagamento || null,
+        `cotação da S.C ${String(sol.numero).padStart(3, '0')}`, contato || null, sol.id]);
+    for (const [ordem, i] of itens.entries()) {
+      await c.query(`INSERT INTO ${T()}.oc_itens (oc_id, ordem, descricao, unidade, quantidade, valor_unitario, a_cotar) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [oc.id, ordem + 1, i.descricao.slice(0, 200), i.unidade, i.quantidade, i.aCotar ? 0 : i.valor, Boolean(i.aCotar)]);
+    }
+    await c.query('COMMIT');
+    return oc;
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+}
