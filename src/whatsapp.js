@@ -23,6 +23,7 @@ export function criarBot() {
   const estado = { estado: 'iniciando', qr: null, qrSvg: null, numero: null, erro: null, desde: Date.now(), recebidas: 0, enviadas: 0 };
   const conversa = criarConversa();
   const jids = new Map();
+  const minhas = new Set(); // ids das mensagens que o próprio bot mandou: nunca responder a si mesmo
   const vistas = new Set(); // ids já tratados: o WhatsApp reentrega mensagem depois de reconectar
   let grupoAtivo = null; // jid do grupo da Técnica, lido do banco
   let sock = null, credsRegistradas = false, codigoPedido = false, tentativa = 0, qrs = 0, parando = false, filaRodando = false, timerFila = null, timerFaxina = null, timerPedido = null;
@@ -125,18 +126,22 @@ export function criarBot() {
   }
 
   async function aoReceber(atual, { messages, type }) {
-    if (type !== 'notify') return;
     for (const msg of messages) {
+      // O que se digita no celular do próprio chip pode chegar como 'append'; aceita só se for de agora.
+      if (type !== 'notify' && !(msg.key?.fromMe && Date.now() / 1000 - Number(msg.messageTimestamp || 0) < 60)) continue;
       const jid = msg.key?.remoteJid;
-      if (!jid || ignorarJid(jid) || !msg.message || msg.key.fromMe) continue;
+      if (!jid || ignorarJid(jid) || !msg.message) continue;
       const id = msg.key.id;
+      if (id && minhas.has(id)) continue;
+      // Mensagem digitada no celular do próprio chip: só conta se esse número é dono, e só no chat consigo mesmo ou no grupo.
+      if (msg.key.fromMe && !(liberado(estado.numero, config.donos) && (isJidGroup(jid) || ehEuMesmo(atual, jid, msg.key.remoteJidAlt)))) continue;
       if (id && vistas.has(id)) continue;
       if (id) { vistas.add(id); if (vistas.size > 500) vistas.delete(vistas.values().next().value); }
 
       // Primeiro de tudo: só os números liberados. Os outros ficam sem resposta e sem "visto".
       const grupo = isJidGroup(jid);
       if (grupo && jid !== grupoAtivo && !comandoGrupo(textoDa(msg.message))) continue; // outro grupo: calado
-      const telefone = grupo ? foneDe(msg.key.participantAlt, msg.key.participant) : foneDe(msg.key.remoteJidAlt, jid);
+      const telefone = msg.key.fromMe ? estado.numero : grupo ? foneDe(msg.key.participantAlt, msg.key.participant) : foneDe(msg.key.remoteJidAlt, jid);
       if (!liberado(telefone, config.donos)) {
         if (!grupo) log.info(`Mensagem de número não liberado (${telefone ? mascarar(telefone) : 'sem telefone'}) ignorada`);
         continue;
@@ -197,7 +202,8 @@ export function criarBot() {
     await atual.sendPresenceUpdate('composing', jid).catch(() => {});
     await dorme(tempoDigitando(texto));
     await atual.sendPresenceUpdate('paused', jid).catch(() => {});
-    await atual.sendMessage(jid, { text: texto }, citar ? { quoted: citar } : undefined);
+    const enviada = await atual.sendMessage(jid, { text: texto }, citar ? { quoted: citar } : undefined);
+    if (enviada?.key?.id) { minhas.add(enviada.key.id); if (minhas.size > 500) minhas.delete(minhas.values().next().value); }
     estado.enviadas += 1;
   }
 
@@ -243,6 +249,12 @@ export function criarBot() {
       filaRodando = false;
       agendarFila();
     }
+  }
+
+  // Chat "Você" (consigo mesmo): o jid vem pelo telefone ou pelo LID do próprio número.
+  function ehEuMesmo(atual, jid, alt) {
+    const meus = [atual.user?.id, atual.user?.lid].filter(Boolean).map((j) => jidNormalizedUser(j).split('@')[0]);
+    return [jid, alt].some((j) => j && meus.includes(jidNormalizedUser(j).split('@')[0]));
   }
 
   function mascarar(n) { return n ? `${n.slice(0, 4)}…${n.slice(-4)}` : 'sem número'; }
