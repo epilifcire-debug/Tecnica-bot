@@ -84,8 +84,8 @@ export function criarBot() {
           estado.codigo = codigo;
           log.info(`CÓDIGO DE PAREAMENTO: ${codigo.slice(0, 4)}-${codigo.slice(4)} (WhatsApp do bot → Aparelhos conectados → Conectar com número de telefone)`);
         } catch (e) { codigoPedido = false; log.warn(`Não consegui pedir o código de pareamento: ${e.message}`); }
-      } else if (!config.parearNumero && qrs === 1) {
-        log.info(`QR do WhatsApp (sem PAREAR_NUMERO):\n${await QRCode.toString(qr, { type: 'utf8', small: true })}`);
+      } else if (!config.parearNumero) {
+        log.info(`QR do WhatsApp ${qrs}/${config.qrMaxTentativas} (vale uns 20 s; o próximo sai logo abaixo):\n${await QRCode.toString(qr, { type: 'utf8', small: true })}`);
       }
     }
     if (connection === 'open') {
