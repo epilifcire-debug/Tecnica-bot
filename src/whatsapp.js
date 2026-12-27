@@ -128,11 +128,16 @@ export function criarBot() {
   async function aoReceber(atual, { messages, type }) {
     for (const msg of messages) {
       // O que se digita no celular do próprio chip pode chegar como 'append'; aceita só se for de agora.
-      if (type !== 'notify' && !(msg.key?.fromMe && Date.now() / 1000 - Number(msg.messageTimestamp || 0) < 60)) continue;
+      const ts = Number(msg.messageTimestamp?.toNumber?.() ?? msg.messageTimestamp ?? 0); // pode vir como Long
+      if (type !== 'notify' && !(msg.key?.fromMe && Date.now() / 1000 - ts < 120)) continue;
       const jid = msg.key?.remoteJid;
       if (!jid || ignorarJid(jid) || !msg.message) continue;
       const id = msg.key.id;
       if (id && minhas.has(id)) continue;
+      // Diagnóstico (sem conteúdo): ajuda a ver por que algo não foi respondido.
+      if (msg.key.fromMe || !isJidGroup(jid) || jid === grupoAtivo) {
+        log.info(`Recebida: ${type}, ${msg.key.fromMe ? 'do próprio chip' : 'de contato'}, ${isJidGroup(jid) ? (jid === grupoAtivo ? 'grupo ativo' : 'outro grupo') : ehEuMesmo(atual, jid, msg.key.remoteJidAlt) ? 'chat consigo mesmo' : 'privado'}`);
+      }
       // Mensagem digitada no celular do próprio chip: só conta se esse número é dono, e só no chat consigo mesmo ou no grupo.
       if (msg.key.fromMe && !(liberado(estado.numero, config.donos) && (isJidGroup(jid) || ehEuMesmo(atual, jid, msg.key.remoteJidAlt)))) continue;
       if (id && vistas.has(id)) continue;
