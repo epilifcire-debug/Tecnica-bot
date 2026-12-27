@@ -51,9 +51,11 @@ async function documento({ titulo, etiqueta, rodape, subtitulo, campos, colunas,
     doc.font('SansB').fontSize(11).fillColor('#AA1E23').text(subtitulo, M, y - 2, { width: CW, align: 'center' });
     y = doc.y + 8;
   }
-  const linhaH = 27, c1 = 75, c2 = 165, c3 = 83, c4 = CW - c1 - c2 - c3;
+  const c1 = 75, c2 = 165, c3 = 83, c4 = CW - c1 - c2 - c3;
   for (const [r1, v1, r2, v2] of campos) {
     const cols = [[M, c1, r1, true], [M + c1, c2, v1, false], [M + c1 + c2, c3, r2, true], [M + c1 + c2 + c3, c4, v2, false]];
+    // Linha cresce quando o texto não cabe (endereço longo, por exemplo).
+    const linhaH = Math.max(27, ...cols.map(([, w, t, rot]) => doc.font(rot ? 'SansB' : 'Sans').fontSize(rot ? 6.5 : 8.5).heightOfString(t || '—', { width: w - 12 }) + 12));
     for (const [x, w, t, rot] of cols) {
       doc.rect(x, y, w, linhaH).fillAndStroke(rot ? CINZA : '#FFFFFF', BORDA);
       doc.fillColor(rot ? SUAVE : TEXTO).font(rot ? 'SansB' : 'Sans').fontSize(rot ? 6.5 : 8.5);
