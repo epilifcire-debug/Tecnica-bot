@@ -139,3 +139,11 @@ test('cotação de 2 fornecedores → comparativo em PDF → ordem pelo menor pr
   assert.equal(r3[1].documento.subarray(0, 4).toString(), '%PDF');
   assert.equal(ocs.length, 1);
 });
+
+test('obra por uma palavra que só ela tem; nome do fornecedor não confunde a obra', async () => {
+  const { acharObra } = await import('../src/requisicao.js');
+  const OB = [{ id: 7, nome: 'TESTE Residencial Atalaia' }, { id: 8, nome: 'TESTE Galpão Coroa do Meio' }];
+  assert.equal(acharObra('S.C 001 Galpão,', OB).obras[0]?.id, 8);
+  assert.equal(acharObra('para o residencial', OB).obras[0]?.id, 7);
+  assert.equal(acharObra('tem cimento', OB).obras.length, 0);
+});

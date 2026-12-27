@@ -105,7 +105,11 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     if (!todas.length) return [R.SEM_SC];
     const n = numeroSC(texto);
     const obras = [...new Map(todas.map((s) => [s.obra_id, { id: s.obra_id, nome: s.obra_nome }])).values()];
-    const achou = acharObra(texto, obras);
+    // A obra vem antes do "fornecedor ..." (o nome do fornecedor pode parecer nome de obra, ex.: "Depósito Coroa").
+    const corte = String(texto).search(/\bfornecedor/i);
+    const cabeca = corte >= 0 ? texto.slice(0, corte) : texto, cauda = corte >= 0 ? texto.slice(corte) : '';
+    const achouCab = acharObra(cabeca, obras);
+    const achou = { obras: achouCab.obras, resto: `${achouCab.resto} ${cauda}`.trim() };
     let lista = todas;
     if (achou.obras.length) lista = lista.filter((s) => achou.obras.some((o) => o.id === s.obra_id));
     if (n) lista = lista.filter((s) => s.numero === n);

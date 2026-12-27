@@ -104,12 +104,17 @@ const IGNORA = new Set(['teste', 'obra', 'de', 'da', 'do', 'das', 'dos', 'e']);
 export function acharObra(texto, obras) {
   const toks = [...String(texto || '').matchAll(/[^\s,;:.!?]+/g)].map((m) => ({ t: normalizar(m[0]), i: m.index, f: m.index + m[0].length }));
   let melhor = [], nota = 0, trecho = null;
+  const palavrasDe = (o) => normalizar(o.nome).split(' ').filter((w) => w.length >= 3 && !IGNORA.has(w));
+  // Palavra que só uma obra tem ("galpao", "atalaia") basta sozinha para achar a obra.
+  const vezes = new Map();
+  for (const o of obras) for (const w of new Set(palavrasDe(o))) vezes.set(w, (vezes.get(w) || 0) + 1);
   for (const o of obras) {
-    const nomes = normalizar(o.nome).split(' ').filter((w) => w.length >= 3 && !IGNORA.has(w));
+    const nomes = palavrasDe(o);
     if (!nomes.length) continue;
-    const achados = nomes.map((w) => toks.findIndex((k) => k.t.length >= 3 && (k.t === w || (w.length >= 4 && parecida(k.t, w))))).filter((k) => k >= 0);
-    // Nome de uma palavra precisa bater; de várias, pelo menos metade (e o Atalaia/Coroa precisam aparecer).
-    if (!achados.length || achados.length * 2 < nomes.length) continue;
+    const pares = nomes.map((w) => [w, toks.findIndex((k) => k.t.length >= 3 && (k.t === w || (w.length >= 4 && parecida(k.t, w))))]).filter(([, k]) => k >= 0);
+    const achados = pares.map(([, k]) => k);
+    const unica = pares.some(([w]) => vezes.get(w) === 1 && w.length >= 4);
+    if (!achados.length || (achados.length * 2 < nomes.length && !unica)) continue;
     const n = achados.length / nomes.length + achados.length * 0.01;
     if (n > nota) { melhor = [o]; nota = n; trecho = achados; } else if (n === nota) melhor.push(o);
   }
