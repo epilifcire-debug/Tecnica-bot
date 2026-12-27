@@ -127,6 +127,7 @@ export function criarBot() {
 
   async function aoReceber(atual, { messages, type }) {
     for (const msg of messages) {
+      if (msg.key?.fromMe) log.info(`Chegou do próprio chip: ${type}, ${msg.message ? Object.keys(msg.message).join('/') : 'sem conteúdo (stub ' + (msg.messageStubType ?? '?') + ')'}, ${isJidGroup(msg.key.remoteJid || '') ? 'grupo' : String(msg.key.remoteJid || '').split('@')[1]}`);
       // O que se digita no celular do próprio chip pode chegar como 'append'; aceita só se for de agora.
       const ts = Number(msg.messageTimestamp?.toNumber?.() ?? msg.messageTimestamp ?? 0); // pode vir como Long
       if (type !== 'notify' && !(msg.key?.fromMe && Date.now() / 1000 - ts < 120)) continue;
