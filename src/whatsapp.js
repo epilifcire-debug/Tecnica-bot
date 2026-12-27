@@ -22,9 +22,9 @@ export function criarBot() {
   const conversa = criarConversa();
   const jids = new Map();
   const vistas = new Set(); // ids já tratados: o WhatsApp reentrega mensagem depois de reconectar
-  let sock = null, credsRegistradas = false, codigoPedido = false, tentativa = 0, qrs = 0, parando = false, filaRodando = false, timerFila = null, timerFaxina = null;
+  let sock = null, credsRegistradas = false, codigoPedido = false, tentativa = 0, qrs = 0, parando = false, filaRodando = false, timerFila = null, timerFaxina = null, timerPedido = null;
 
-  const gravarEstado = (e) => q('UPDATE wa_estado SET estado=$1, numero=$2, atualizado_em=now() WHERE id=1', [e, estado.numero]).catch(() => {});
+  const gravarEstado = (e) => q('UPDATE wa_estado SET estado=$1, numero=$2, qr_svg=$3, atualizado_em=now() WHERE id=1', [e, estado.numero, estado.qrSvg]).catch(() => {});
   const mudar = (e, extra = {}) => { Object.assign(estado, { estado: e }, extra); gravarEstado(e); };
 
   async function conectar() {
@@ -228,6 +228,12 @@ export function criarBot() {
       await conectar();
       timerFaxina = setInterval(() => { faxina().catch(() => {}); }, 6 * 3600_000);
       timerFaxina.unref();
+      // Botão "Gerar novo QR" da tela de admin do Técnica.
+      timerPedido = setInterval(async () => {
+        const { rowCount } = await q('UPDATE wa_estado SET pedir_qr = false WHERE id = 1 AND pedir_qr RETURNING 1').catch(() => ({ rowCount: 0 }));
+        if (rowCount && estado.estado !== 'conectado') { log.info('QR novo pedido pela tela do Técnica'); await this.novoQr().catch(() => {}); }
+      }, 10_000);
+      timerPedido.unref();
     },
     async novoQr() {
       if (estado.estado === 'conectado') return false;
@@ -246,7 +252,7 @@ export function criarBot() {
     },
     parar() {
       parando = true;
-      clearTimeout(timerFila); clearInterval(timerFaxina);
+      clearTimeout(timerFila); clearInterval(timerFaxina); clearInterval(timerPedido);
       sock?.end(undefined);
     },
   };

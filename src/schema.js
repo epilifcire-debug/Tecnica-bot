@@ -10,6 +10,8 @@ export async function garantirTabelas() {
   await q(`CREATE TABLE IF NOT EXISTS ${s}.wa_auth(chave text PRIMARY KEY, valor text NOT NULL, atualizado_em timestamptz NOT NULL DEFAULT now())`);
   await q(`CREATE TABLE IF NOT EXISTS ${s}.wa_estado(id int PRIMARY KEY CHECK (id = 1), estado text NOT NULL DEFAULT 'desconectado', numero text, atualizado_em timestamptz NOT NULL DEFAULT now())`);
   await q(`INSERT INTO ${s}.wa_estado(id) VALUES (1) ON CONFLICT DO NOTHING`);
+  // O QR fica aqui para a tela de admin do próprio Técnica mostrar (o bot não tem página web).
+  await q(`ALTER TABLE ${s}.wa_estado ADD COLUMN IF NOT EXISTS qr_svg text, ADD COLUMN IF NOT EXISTS pedir_qr boolean NOT NULL DEFAULT false`);
   // Fila usada só pelo servidor do Técnica para mandar o código de recuperar senha.
   await q(`CREATE TABLE IF NOT EXISTS ${s}.saida(
     id bigserial PRIMARY KEY,
@@ -24,4 +26,17 @@ export async function garantirTabelas() {
     criado_em timestamptz NOT NULL DEFAULT now(),
     enviado_em timestamptz)`);
   await q(`CREATE INDEX IF NOT EXISTS saida_pendentes ON ${s}.saida(agendado_para) WHERE status = 'pendente'`);
+  await liberarParaApp(s);
+}
+
+// O app Técnica (usuário <id>.tecnica_dono) lê o status/QR, pede QR novo e põe o código de senha na fila.
+// Só isso: nenhuma outra tabela do bot e nada de sessão do WhatsApp.
+async function liberarParaApp(s) {
+  const papel = config.banco.papelApp;
+  if (!papel || !(await q('SELECT 1 FROM pg_roles WHERE rolname = $1', [papel])).rowCount) return;
+  const p = `"${papel.replace(/"/g, '')}"`;
+  await q(`GRANT USAGE ON SCHEMA ${s} TO ${p}`);
+  await q(`GRANT SELECT (id, estado, numero, qr_svg, atualizado_em), UPDATE (pedir_qr) ON ${s}.wa_estado TO ${p}`);
+  await q(`GRANT INSERT (telefone, texto, chave, origem) ON ${s}.saida TO ${p}`);
+  await q(`GRANT USAGE ON SEQUENCE ${s}.saida_id_seq TO ${p}`);
 }

@@ -16,6 +16,8 @@ export const config = {
     ssl: sim(env.DATABASE_SSL),
     schema: nomeSchema(env.DB_SCHEMA, 'tecnica_bot'),
     tecnica: nomeSchema(env.TECNICA_SCHEMA, 'tecnica'),
+    // Usuário de banco do app Técnica: mesmo prefixo do bot (<id do banco>.) + tecnica_dono.
+    papelApp: env.APP_DB_ROLE || (() => { try { const u = decodeURIComponent(new URL(env.DATABASE_URL).username); return u.includes('.') ? `${u.split('.')[0]}.tecnica_dono` : 'tecnica_dono'; } catch { return ''; } })(),
   },
   // Só estes números conversam com o bot (com DDD, separados por vírgula). Vazio = ninguém.
   donos: (env.DONO_TELEFONES || '').split(',').map((n) => n.replace(/\D/g, '')).filter(Boolean).map((n) => (n.length <= 11 ? `55${n}` : n)),
