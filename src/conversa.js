@@ -1,6 +1,6 @@
 import * as consultasReais from './consultas.js';
 import { escolhaNumero, interpretar } from './interprete.js';
-import { acharMaterial, comando, ddmm, ehNao, ehSim, lerData, lerRequisicao, pareceSolicitacao } from './requisicao.js';
+import { acharMaterial, acharObra, comando, lerEntrega, ddmm, ehNao, ehSim, lerData, lerRequisicao, pareceSolicitacao } from './requisicao.js';
 import { pdfRequisicao, pdfSolicitacao } from './pdf.js';
 import { normalizar } from './texto.js';
 import * as R from './respostas.js';
@@ -14,6 +14,7 @@ export const dividirPedido = (texto) => String(texto || '').split(/\s+(?:e|ou)\s
 const ddmmaaaa = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(d);
 const limpo = (obra) => obra.nome.replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
 const tres = (n) => String(n ?? '').padStart(3, '0');
+const enderecoObra = (o) => (o.endereco || o.cidade ? [o.endereco, [o.cidade, o.uf].filter(Boolean).join(' / ')].filter(Boolean).join(' · ') : null);
 
 // Texto (digitado ou transcrito, já sem o "bot") → respostas. Uma resposta é texto ou { documento, nome, legenda }.
 // Comandos: "solicitação:" (pronto), "cotação:" e "ordem:" (próximas etapas).
@@ -28,10 +29,12 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
   // Pergunta o que falta (obra, prazo de retorno, local de entrega, data necessária); com tudo, lê de volta e espera o "sim".
   async function proximo(contato, req) {
     if (!req.obra) {
-      const lista = (await consultas.listarObras()).slice(0, 9);
+      const lista = (req.candidatas || await consultas.listarObras()).slice(0, 9);
       guardar(contato, { tipo: 'obra', itens: lista, req });
       return R.textoReqObras(lista);
     }
+    // Material pedido para a obra vai para a obra: usa o endereço dela, a não ser que a frase diga outro local.
+    if (!req.localEntrega) req.localEntrega = enderecoObra(req.obra);
     if (!req.prazoRetorno) { guardar(contato, { tipo: 'retorno', req }); return R.PERGUNTA_RETORNO; }
     if (!req.localEntrega) { guardar(contato, { tipo: 'local', req }); return R.PERGUNTA_LOCAL; }
     if (!req.dataNecessaria) { guardar(contato, { tipo: 'necessaria', req }); return R.PERGUNTA_NECESSARIA; }
@@ -44,7 +47,8 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
     const req = { ...p.req };
     if (p.tipo === 'obra') {
       const n = escolhaNumero(texto, p.itens.length);
-      req.obra = n ? p.itens[n - 1] : interpretar(`obra ${texto}`, await consultas.listarObras(), []).obra;
+      const pelaFala = acharObra(texto, p.itens).obras;
+      req.obra = n ? p.itens[n - 1] : pelaFala.length === 1 ? pelaFala[0] : null;
       return req.obra ? proximo(contato, req) : null;
     }
     if (p.tipo === 'retorno' || p.tipo === 'necessaria') {
@@ -63,20 +67,21 @@ export function criarConversa({ consultas = consultasReais, agora = () => Date.n
   }
 
   async function solicitacao(contato, resto, nome) {
-    const pedido = lerRequisicao(resto, dividirPedido);
+    const obras = await consultas.listarObras();
+    const { entrega, resto: semEntrega } = lerEntrega(resto);
+    const achou = acharObra(semEntrega, obras);
+    const pedido = lerRequisicao(achou.resto, dividirPedido);
     if (!pedido.partes.length) return [R.REQ_COMO];
     const materiais = await consultas.listarMateriais();
     const itens = pedido.partes.map((p) => {
       const m = acharMaterial(p.texto, materiais);
       return { quantidade: p.quantidade, descricao: m ? m.nome : p.texto, unidade: (m && (p.peca || !p.unidade) ? m.unidade : p.unidade) || 'un', materialId: m?.id ?? null };
     });
-    const req = { itens, solicitante: nome || 'WhatsApp', justificativa: pedido.justificativa };
-    const obras = await consultas.listarObras();
+    const req = { itens, solicitante: nome || 'WhatsApp', justificativa: pedido.justificativa, localEntrega: entrega };
     if (!obras.length) return [R.REQ_SEM_OBRAS];
-    if (pedido.obraTexto) {
-      const r = interpretar(`obra ${pedido.obraTexto}`, obras, []);
-      req.obra = r.obra || (r.candidatas?.length === 1 ? r.candidatas[0] : null);
-    } else if (obras.length === 1) req.obra = obras[0];
+    if (achou.obras.length === 1) req.obra = achou.obras[0];
+    else if (achou.obras.length > 1) req.candidatas = achou.obras; // várias casaram: pergunta só entre elas
+    else if (obras.length === 1) req.obra = obras[0];
     return [await proximo(contato, req)];
   }
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarConversa, dividirPedido } from '../src/conversa.js';
 
-const OBRAS = [{ id: 1, nome: 'Residencial Jardins' }, { id: 2, nome: 'Loja Centro' }];
+const OBRAS = [{ id: 1, nome: 'Residencial Jardins', endereco: 'Rua A, 10', cidade: 'Aracaju', uf: 'SE' }, { id: 2, nome: 'Loja Centro' }];
 const MATS = [
   { id: 'a', nome: 'Cimento CP II-E 32 50kg', unidade: 'saco' }, { id: 'v', nome: 'Cimento CP V ARI 40kg', unidade: 'saco' },
   { id: 'f', nome: 'Areia Fina', unidade: 'm³' }, { id: 'g', nome: 'Areia Grossa', unidade: 'm³' },
@@ -60,9 +60,8 @@ test('obra no fim da frase pula a pergunta da obra; "não" na conferência cance
   const cs = falso();
   const c = criarConversa({ consultas: cs });
   assert.match((await c.responder('dono', 'solicitacao 10 sacos de cimento para a obra Jardins'))[0], /Até quando/);
-  await c.responder('dono', 'amanhã');
-  await c.responder('dono', 'obra');
-  assert.match((await c.responder('dono', '7 dias'))[0], /Local de entrega: Residencial Jardins/);
+  assert.match((await c.responder('dono', 'amanhã'))[0], /necessário na obra/); // Jardins tem endereço: não pergunta o local
+  assert.match((await c.responder('dono', '7 dias'))[0], /Local de entrega: Rua A, 10 · Aracaju \/ SE/);
   assert.match((await c.responder('dono', 'não'))[0], /cancelei/);
   assert.equal(cs.salvas.length, 0);
 });
@@ -83,4 +82,30 @@ test('a pergunta pendente vence em 10 minutos', async () => {
   assert.equal(c.esperando('dono', '29/12'), true);
   t = 11 * 60_000;
   assert.equal(c.esperando('dono', '29/12'), false);
+});
+
+test('acha a obra em qualquer parte da frase, ignorando "TESTE" e maiúsculas', async () => {
+  const OB = [{ id: 7, nome: 'TESTE Residencial Atalaia' }, { id: 8, nome: 'TESTE Galpão Coroa do Meio' }, { id: 9, nome: 'Residencial Jardins' }];
+  for (const frase of [
+    'solicitação: 10 sacos de cimento para obra residencial Atalaia',
+    'solicitação 10 sacos de cimento para o residencial atalaia',
+    'solicitação para a obra residencial atalaia: 10 sacos de cimento',
+    'solicitação obra Residencial Atalaia, 10 sacos de cimento.',
+    'solicitação: 10 sacos de cimento pra Atalaia',
+  ]) {
+    const c = criarConversa({ consultas: falso({ listarObras: async () => OB }) });
+    const [r] = await c.responder('x', frase);
+    assert.match(r, /Até quando/, frase);
+  }
+  const c = criarConversa({ consultas: falso({ listarObras: async () => OB }) });
+  const [r] = await c.responder('x', 'solicitação: 10 sacos de cimento para o residencial');
+  assert.match(r, /1\. TESTE Residencial Atalaia\n2\. Residencial Jardins\n\n/);
+  assert.doesNotMatch(r, /Galpão/);
+});
+
+test('"entregar em" na frase vale no lugar do endereço da obra', async () => {
+  const c = criarConversa({ consultas: falso() });
+  await c.responder('x', 'solicitação: 10 sacos de cimento para a obra Jardins, entregar em Barra dos Coqueiros');
+  await c.responder('x', 'amanhã');
+  assert.match((await c.responder('x', '7 dias'))[0], /Local de entrega: Barra dos Coqueiros\n/);
 });

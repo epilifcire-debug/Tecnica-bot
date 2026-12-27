@@ -96,3 +96,36 @@ export function lerData(texto, agora = new Date()) {
   return dt.getUTCDate() === dia && dt.getUTCMonth() === mes - 1 ? dt.toISOString().slice(0, 10) : null;
 }
 export const ddmm = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
+
+// Acha a obra em qualquer parte da frase ("para a obra Residencial Atalaia", "pro residencial atalaia", "obra Atalaia: ...").
+// Compara sem maiúscula/acento e ignora o "TESTE" do nome. Devolve as obras que casaram e o texto sem o trecho da obra.
+const LIGA = new Set(['obra', 'obras', 'para', 'pra', 'pro', 'p', 'a', 'o', 'na', 'no', 'da', 'do', 'em']);
+const IGNORA = new Set(['teste', 'obra', 'de', 'da', 'do', 'das', 'dos', 'e']);
+export function acharObra(texto, obras) {
+  const toks = [...String(texto || '').matchAll(/[^\s,;:.!?]+/g)].map((m) => ({ t: normalizar(m[0]), i: m.index, f: m.index + m[0].length }));
+  let melhor = [], nota = 0, trecho = null;
+  for (const o of obras) {
+    const nomes = normalizar(o.nome).split(' ').filter((w) => w.length >= 3 && !IGNORA.has(w));
+    if (!nomes.length) continue;
+    const achados = nomes.map((w) => toks.findIndex((k) => k.t.length >= 3 && (k.t === w || (w.length >= 4 && parecida(k.t, w))))).filter((k) => k >= 0);
+    // Nome de uma palavra precisa bater; de várias, pelo menos metade (e o Atalaia/Coroa precisam aparecer).
+    if (!achados.length || achados.length * 2 < nomes.length) continue;
+    const n = achados.length / nomes.length + achados.length * 0.01;
+    if (n > nota) { melhor = [o]; nota = n; trecho = achados; } else if (n === nota) melhor.push(o);
+  }
+  if (!melhor.length) return { obras: [], resto: texto };
+  if (melhor.length > 1) return { obras: melhor, resto: texto };
+  // Tira do texto o trecho da obra com as palavras de ligação antes dele ("para a obra").
+  let ini = Math.min(...trecho), fim = Math.max(...trecho);
+  while (ini > 0 && LIGA.has(toks[ini - 1].t)) ini -= 1;
+  const s = String(texto);
+  const resto = `${s.slice(0, toks[ini].i)} ${s.slice(toks[fim].f).replace(/^\s*[:,;.-]+/, '')}`.replace(/\s+/g, ' ').trim();
+  return { obras: melhor, resto };
+}
+
+// "entregar em Barra dos Coqueiros" / "local de entrega: depósito" na frase. Sem isso, a entrega é na própria obra.
+export function lerEntrega(texto) {
+  const m = String(texto || '').match(/\s*[,.;]?\s*(?:entregar|entrega|local de entrega)\s*(?:em|na|no|:)\s*([^,;.]+(?:\.\d[^,;.]*)?)/i);
+  if (!m) return { entrega: null, resto: texto };
+  return { entrega: m[1].trim().slice(0, 120), resto: `${texto.slice(0, m.index)} ${texto.slice(m.index + m[0].length)}`.replace(/\s+/g, ' ').trim() };
+}

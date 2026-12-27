@@ -13,7 +13,7 @@ export function dia(agora = new Date(), somarDias = 0, fuso = config.fusoHorario
 let cacheObras = null;
 export async function listarObras() {
   if (cacheObras && Date.now() - cacheObras.em < 60_000) return cacheObras.lista;
-  const { rows } = await q(`SELECT id, nome, status, cidade, uf FROM ${T()}.obras WHERE status <> 'cancelada'`);
+  const { rows } = await q(`SELECT id, nome, status, endereco, cidade, uf FROM ${T()}.obras WHERE status <> 'cancelada'`);
   cacheObras = { em: Date.now(), lista: rows };
   return rows;
 }
