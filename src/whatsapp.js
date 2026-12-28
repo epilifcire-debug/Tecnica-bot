@@ -1,5 +1,4 @@
 import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, isJidBroadcast, isJidGroup, isJidNewsletter, isJidStatusBroadcast, jidNormalizedUser } from 'baileys';
-import QRCode from 'qrcode';
 import { config } from './config.js';
 import { q } from './db.js';
 import { limparSessao, usePgAuthState } from './auth-state.js';
@@ -79,6 +78,7 @@ export function criarBot() {
         if (config.parearNumero) setTimeout(() => { qrs = 0; codigoPedido = false; conectar(); }, 10 * 60_000);
         return;
       }
+      const QRCode = (await import('qrcode')).default; // só carrega quando precisa parear
       const qrSvg = await QRCode.toString(qr, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
       mudar('aguardando_qr', { qr, qrSvg });
       if (config.parearNumero && !credsRegistradas && !codigoPedido) {
