@@ -234,6 +234,17 @@ export function criarBot() {
     return achado.jid;
   }
 
+  // Conta que o WhatsApp já trata por LID recusa o envio pelo número com "bad-request": tenta de novo pelo LID (mesmo caso do bot do Wine).
+  async function enviarComLid(jid, texto) {
+    try { return await enviarTexto(sock, jid, texto); } catch (e) {
+      if (!/bad-request/i.test(e.message)) throw e;
+      const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(jid).catch(() => null);
+      if (!lid) throw e;
+      log.info('Envio pelo número recusado; tentando pelo LID');
+      return enviarTexto(sock, lid, texto);
+    }
+  }
+
   function agendarFila(ms = config.fila.intervaloMs) {
     clearTimeout(timerFila);
     if (!config.envioLigado || parando) return;
@@ -249,7 +260,7 @@ export function criarBot() {
         if (!sock || estado.estado !== 'conectado') { await marcarFalha({ ...item, tentativas: 0 }, 'whatsapp_desconectado'); continue; }
         try {
           const jid = await resolverJid(normalizarTelefone(item.telefone));
-          await enviarTexto(sock, jid, item.texto);
+          await enviarComLid(jid, item.texto);
           await marcarEnviado(item.id);
         } catch (e) {
           await marcarFalha(item, e.message);

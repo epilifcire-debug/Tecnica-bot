@@ -30,7 +30,7 @@ export async function garantirTabelas() {
 }
 
 // O app Técnica (usuário <id>.tecnica_dono) lê o status/QR, pede QR novo e põe o código de senha na fila.
-// Só isso: nenhuma outra tabela do bot e nada de sessão do WhatsApp.
+// Só isso: nenhuma outra tabela do bot e nada de sessão do WhatsApp. Da fila, o app só lê se o envio deu certo.
 async function liberarParaApp(s) {
   const papel = config.banco.papelApp;
   if (!papel || !(await q('SELECT 1 FROM pg_roles WHERE rolname = $1', [papel])).rowCount) return;
@@ -38,5 +38,7 @@ async function liberarParaApp(s) {
   await q(`GRANT USAGE ON SCHEMA ${s} TO ${p}`);
   await q(`GRANT SELECT (id, estado, numero, qr_svg, atualizado_em, grupo_nome), UPDATE (pedir_qr, grupo_jid, grupo_nome) ON ${s}.wa_estado TO ${p}`);
   await q(`GRANT INSERT (telefone, texto, chave, origem) ON ${s}.saida TO ${p}`);
+  // o app espera alguns segundos pela confirmação do envio (conta nova/senha redefinida); sem ver telefone nem texto
+  await q(`GRANT SELECT (chave, status, erro) ON ${s}.saida TO ${p}`);
   await q(`GRANT USAGE ON SEQUENCE ${s}.saida_id_seq TO ${p}`);
 }
