@@ -3,4 +3,4 @@ DESCRIPTION=Bot de WhatsApp do dono da Tecnica Engenharia: obras, caixa, contas 
 MAIN=src/index.js
 MEMORY=256
 VERSION=recommended
-CUSTOM_COMMAND=node --max-semi-space-size=2 src/index.js
+CUSTOM_COMMAND=exec node --max-semi-space-size=2 src/index.js

@@ -22,7 +22,7 @@ ADMIN_DATABASE_URL=postgres://ADMIN:SENHA@host:5432/database DATABASE_URL=<a do 
 ```
 
 ## Publicar (Shard Cloud)
-App Node ligado à `main` deste repositório (`.shardcloud`: comando `node --max-semi-space-size=2 src/index.js`, 256 MB; a opção encolhe a área de objetos novos do Node e corta uns 30 MB), reinício automático a cada deploy. Na Shard ele roda **sem publicação web** (assim cabe em 256 MB), então o pareamento é por código: pôr o número do chip em `PAREAR_NUMERO`, ler no log a linha `CÓDIGO DE PAREAMENTO` e digitar no WhatsApp do bot em Aparelhos conectados → Conectar com número de telefone. O painel em `/` funciona se um dia a publicação web for ligada.
+App Node ligado à `main` deste repositório (`.shardcloud`: comando `exec node --max-semi-space-size=2 src/index.js` (o exec deixa o aviso de encerrar chegar ao Node), 256 MB; a opção encolhe a área de objetos novos do Node e corta uns 30 MB), reinício automático a cada deploy. Na Shard ele roda **sem publicação web** (assim cabe em 256 MB), então o pareamento é por código: pôr o número do chip em `PAREAR_NUMERO`, ler no log a linha `CÓDIGO DE PAREAMENTO` e digitar no WhatsApp do bot em Aparelhos conectados → Conectar com número de telefone. O painel em `/` funciona se um dia a publicação web for ligada.
 
 ## Testes
 `npm test` (com `TEST_DATABASE_URL` apontando para um Postgres de teste, roda também os testes de banco).
