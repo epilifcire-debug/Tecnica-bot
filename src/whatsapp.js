@@ -238,7 +238,7 @@ export function criarBot() {
   async function enviarComLid(jid, texto) {
     try { return await enviarTexto(sock, jid, texto); } catch (e) {
       if (!/bad-request/i.test(e.message)) throw e;
-      const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(jid).catch(() => null);
+      const lid = await Promise.resolve(sock.signalRepository?.lidMapping?.getLIDForPN?.(jid)).catch(() => null);
       if (!lid) throw e;
       log.info('Envio pelo número recusado; tentando pelo LID');
       return enviarTexto(sock, lid, texto);
