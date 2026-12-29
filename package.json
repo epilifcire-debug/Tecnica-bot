@@ -6,7 +6,7 @@
   "description": "Bot de WhatsApp do dono da Técnica Engenharia: responde obras, caixa, contas e materiais por texto ou áudio (transcrito), lendo só a Técnica no banco. by: efcsys",
   "main": "src/index.js",
   "scripts": {
-    "start": "node --max-semi-space-size=2 src/index.js",
+    "start": "node --max-semi-space-size=2 --max-old-space-size=96 src/index.js",
     "test": "node --test test/*.test.js",
     "acesso-banco": "node scripts/acesso-banco.mjs"
   },
