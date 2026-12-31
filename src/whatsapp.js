@@ -1,8 +1,9 @@
-import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, isJidBroadcast, isJidGroup, isJidNewsletter, isJidStatusBroadcast, jidNormalizedUser } from 'baileys';
+import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, getInteractiveResponse, isJidBroadcast, isJidGroup, isJidNewsletter, isJidStatusBroadcast, jidNormalizedUser } from 'baileys';
 import { config } from './config.js';
 import { q } from './db.js';
 import { limparSessao, usePgAuthState } from './auth-state.js';
 import { log, logBaileys } from './log.js';
+import { comOpcoes } from './opcoes.js';
 import { criarConversa } from './conversa.js';
 import { transcrever } from './transcricao.js';
 import { faxina, marcarEnviado, marcarFalha, reservarLote } from './fila.js';
@@ -10,11 +11,10 @@ import { chamada, comandoGrupo, liberado, normalizarTelefone, semNonoDigito, tem
 
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 const sorteio = (a, b) => Math.round(a + Math.random() * Math.max(0, b - a));
-// Grupos passam: o bot responde no grupo ativado (wa_estado.grupo_jid) e fica calado nos outros.
 const ignorarJid = (jid) => isJidBroadcast(jid) || isJidStatusBroadcast(jid) || isJidNewsletter(jid);
 const foneDe = (...jids) => jids.find((j) => j?.endsWith('@s.whatsapp.net'))?.split('@')[0] ?? null;
 
-const textoDa = (m) => m?.conversation || m?.extendedTextMessage?.text || m?.ephemeralMessage?.message?.extendedTextMessage?.text
+const textoDa = (m) => getInteractiveResponse(m)?.id || m?.conversation || m?.extendedTextMessage?.text || m?.ephemeralMessage?.message?.extendedTextMessage?.text
   || m?.ephemeralMessage?.message?.conversation || m?.buttonsResponseMessage?.selectedDisplayText
   || m?.listResponseMessage?.title || m?.imageMessage?.caption || m?.videoMessage?.caption || '';
 
@@ -49,7 +49,8 @@ export function criarBot() {
         shouldSyncHistoryMessage: () => false,
         generateHighQualityLinkPreview: false,
         emitOwnEvents: false,
-        shouldIgnoreJid: ignorarJid,
+        // Com um grupo ativo, os outros nem são decifrados: era isso que enchia a memória. Sem grupo ativo, passam, para o "ativar bot".
+        shouldIgnoreJid: (jid) => ignorarJid(jid) || Boolean(grupoAtivo && isJidGroup(jid) && jid !== grupoAtivo),
         enableRecentMessageCache: true,
         recentMessageCache: { maxMessages: 100, ttlMs: 30 * 60_000 },
         getMessage: async () => undefined,
@@ -211,17 +212,22 @@ export function criarBot() {
     }
   }
 
-  async function enviarTexto(atual, jid, texto, citar) {
+  async function enviarTexto(atual, jid, texto, citar, conteudo = { text: texto }) {
     if (atual !== sock || estado.estado !== 'conectado') throw new Error('whatsapp_desconectado');
     await atual.sendPresenceUpdate('composing', jid).catch(() => {});
     await dorme(tempoDigitando(texto));
     await atual.sendPresenceUpdate('paused', jid).catch(() => {});
-    const enviada = await atual.sendMessage(jid, { text: texto }, citar ? { quoted: citar } : undefined);
+    const opcoes = citar ? { quoted: citar } : undefined;
+    const enviada = await atual.sendMessage(jid, conteudo, opcoes).catch((e) => {
+      if (conteudo.text) throw e;
+      log.warn(`Botões recusados (${e.message}); mandando só o texto`);
+      return atual.sendMessage(jid, { text: texto }, opcoes);
+    });
     if (enviada?.key?.id) { minhas.add(enviada.key.id); if (minhas.size > 500) minhas.delete(minhas.values().next().value); }
     estado.enviadas += 1;
   }
 
-  const responder = (atual, jid, texto, citar) => enviarTexto(atual, jid, texto, citar).catch((e) => log.warn(`Não consegui responder: ${e.message}`));
+  const responder = (atual, jid, texto, citar) => enviarTexto(atual, jid, texto, citar, config.botoes ? comOpcoes(texto) : undefined).catch((e) => log.warn(`Não consegui responder: ${e.message}`));
 
   async function resolverJid(fone) {
     if (jids.has(fone)) return jids.get(fone);
@@ -284,15 +290,16 @@ export function criarBot() {
 
   function mascarar(n) { return n ? `${n.slice(0, 4)}…${n.slice(-4)}` : 'sem número'; }
 
+  const lerGrupo = () => q('SELECT grupo_jid FROM wa_estado WHERE id = 1').then(({ rows }) => { grupoAtivo = rows[0]?.grupo_jid ?? null; }).catch(() => {});
+
   return {
     estado,
     async iniciar() {
+      await lerGrupo();
       await conectar();
       timerFaxina = setInterval(() => { faxina().catch(() => {}); }, 6 * 3600_000);
       timerFaxina.unref();
       // Botão "Gerar novo QR" da tela de admin do Técnica.
-      const lerGrupo = () => q('SELECT grupo_jid FROM wa_estado WHERE id = 1').then(({ rows }) => { grupoAtivo = rows[0]?.grupo_jid ?? null; }).catch(() => {});
-      await lerGrupo();
       timerPedido = setInterval(async () => {
         await lerGrupo(); // o Técnica pode desativar o grupo pela tela de admin
         const { rowCount } = await q('UPDATE wa_estado SET pedir_qr = false WHERE id = 1 AND pedir_qr RETURNING 1').catch(() => ({ rowCount: 0 }));

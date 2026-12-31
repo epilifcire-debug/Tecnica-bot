@@ -27,6 +27,7 @@ export const config = {
   audioMaxSegundos: num(env.AUDIO_MAX_SEGUNDOS, 180),
   audioMaxBytes: 5 * 1024 * 1024,
   envioLigado: sim(env.SEND_ENABLED),
+  botoes: env.BOTOES !== 'false', // BOTOES=false volta para só texto
   fusoHorario: env.TZ_BOT || 'America/Sao_Paulo',
   painel: {
     usuario: (env.PAINEL_USUARIO || '').trim().toLowerCase(),
