@@ -25,7 +25,7 @@ export function criarBot() {
   const minhas = new Set(); // ids das mensagens que o próprio bot mandou: nunca responder a si mesmo
   const vistas = new Set(); // ids já tratados: o WhatsApp reentrega mensagem depois de reconectar
   let grupoAtivo = null; // jid do grupo da Técnica, lido do banco
-  let sock = null, credsRegistradas = false, codigoPedido = false, tentativa = 0, qrs = 0, parando = false, filaRodando = false, timerFila = null, timerFaxina = null, timerPedido = null;
+  let sock = null, credsRegistradas = false, codigoPedido = false, tentativa = 0, qrs = 0, parando = false, filaRodando = false, timerFila = null, timerFaxina = null, timerPedido = null, timerSinal = null;
 
   const gravarEstado = (e) => q('UPDATE wa_estado SET estado=$1, numero=$2, qr_svg=$3, atualizado_em=now() WHERE id=1', [e, estado.numero, estado.qrSvg]).catch(() => {});
   const mudar = (e, extra = {}) => { Object.assign(estado, { estado: e }, extra); gravarEstado(e); };
@@ -299,6 +299,8 @@ export function criarBot() {
         if (rowCount && estado.estado !== 'conectado') { log.info('QR novo pedido pela tela do Técnica'); await this.novoQr().catch(() => {}); }
       }, 10_000);
       timerPedido.unref();
+      // sinal de vida: quem lê o banco sabe se o bot está de pé pelo atualizado_em
+      timerSinal = setInterval(() => gravarEstado(estado.estado), 30_000);
     },
     async novoQr() {
       if (estado.estado === 'conectado') return false;
@@ -317,7 +319,7 @@ export function criarBot() {
     },
     parar() {
       parando = true;
-      clearTimeout(timerFila); clearInterval(timerFaxina); clearInterval(timerPedido);
+      clearTimeout(timerFila); clearInterval(timerFaxina); clearInterval(timerPedido); clearInterval(timerSinal);
       sock?.end(undefined);
     },
   };
